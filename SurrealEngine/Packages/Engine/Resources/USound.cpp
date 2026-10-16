@@ -15,6 +15,8 @@ void USound::Load(ObjectStream* stream)
 	UObject::Load(stream);
 
 	Format = stream->ReadName();
+	if (engine->LaunchInfo.IsHarryPotter2())
+		stream->ReadBytes(HP2Header, sizeof(HP2Header));
 	if (stream->GetVersion() >= 63)
 		stream->ReadUInt32(); // lazy array skip offset
 	uint32_t size = stream->ReadIndex();
@@ -27,6 +29,8 @@ void USound::Save(PackageStreamWriter* stream)
 	UObject::Save(stream);
 
 	stream->WriteName(Format);
+	if (engine->LaunchInfo.IsHarryPotter2())
+		stream->WriteBytes(HP2Header, sizeof(HP2Header));
 	if (stream->GetVersion() >= 63)
 		stream->BeginSkipOffset();
 	stream->WriteIndex((int)Data.size());

@@ -43,7 +43,7 @@ void UStruct::Load(ObjectStream* stream)
 		if (engine->LaunchInfo.IsUnreal1_227())
 			LogMessage("Unexpected bytecode for function " + Name.ToString() + " - expected = " + std::to_string(ScriptSize) + ", got = " + std::to_string(Bytecode.size()));
 		else
-			Exception::Throw("Bytecode load failed");
+			Exception::Throw("Bytecode load failed for " + Name.ToString() + " - expected = " + std::to_string(ScriptSize) + ", got = " + std::to_string(Bytecode.size()));
 	}
 	uint32_t rawEnd = stream->Tell();
 
@@ -280,6 +280,18 @@ static const char* tokennames[256] =
 };
 #endif
 
+// HP2 moved GlobalFunction and the conversion tokens RotatorToVector..FloatToBool up by one opcode,
+// into the slot left unused at 0x46 (0x38 is unused in its packages). Tokens from 0x47 up are standard.
+// Translate to the standard numbering so the VM can treat its bytecode like any other UE1 game.
+// Each token stays one byte, so jump offsets remain valid.
+static ExprToken RemapHarryPotter2Token(ExprToken token)
+{
+	uint8_t value = (uint8_t)token;
+	if (value >= 0x39 && value <= 0x46)
+		return (ExprToken)(value - 1);
+	return token;
+}
+
 ExprToken UStruct::ReadToken(ObjectStream* stream, int depth)
 {
 	if (depth == 64)
@@ -287,6 +299,8 @@ ExprToken UStruct::ReadToken(ObjectStream* stream, int depth)
 	depth++;
 
 	ExprToken token = (ExprToken)stream->ReadUInt8();
+	if (engine->LaunchInfo.IsHarryPotter2())
+		token = RemapHarryPotter2Token(token);
 	PushUInt8((uint8_t)token);
 
 #ifdef _DEBUG
@@ -344,7 +358,7 @@ ExprToken UStruct::ReadToken(ObjectStream* stream, int depth)
 			ReadToken(stream, depth);
 		}
 	}
-	else if (token == ExprToken::DynArrayToInt_HP1 && engine->LaunchInfo.IsHarryPotter1())
+	else if (token == ExprToken::DynArrayToInt_HP1 && (engine->LaunchInfo.IsHarryPotter1() || engine->LaunchInfo.IsHarryPotter2()))
 	{
 		ReadToken(stream, depth);
 	}

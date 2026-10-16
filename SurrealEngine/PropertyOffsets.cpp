@@ -2571,6 +2571,13 @@ PropertyOffsets_InternetLink PropOffsets_InternetLink;
 
 static void InitPropertyOffsets_InternetLink(PackageManager* packages)
 {
+	// Some games (e.g. Harry Potter 2) ship without the IpDrv package
+	if (!fs::exists(packages->GetSystemFolderPath() / "IpDrv.u"))
+	{
+		memset(&PropOffsets_InternetLink, 0xff, sizeof(PropOffsets_InternetLink));
+		return;
+	}
+
 	UClass* cls = UObject::TryCast<UClass>(packages->GetPackage("IpDrv")->GetUObject("Class", "InternetLink"));
 	if (!cls)
 	{
@@ -2590,6 +2597,13 @@ PropertyOffsets_UdpLink PropOffsets_UdpLink;
 
 static void InitPropertyOffsets_UdpLink(PackageManager* packages)
 {
+	// Some games (e.g. Harry Potter 2) ship without the IpDrv package
+	if (!fs::exists(packages->GetSystemFolderPath() / "IpDrv.u"))
+	{
+		memset(&PropOffsets_UdpLink, 0xff, sizeof(PropOffsets_UdpLink));
+		return;
+	}
+
 	UClass* cls = UObject::TryCast<UClass>(packages->GetPackage("IpDrv")->GetUObject("Class", "UdpLink"));
 	if (!cls)
 	{
@@ -2603,6 +2617,13 @@ PropertyOffsets_TcpLink PropOffsets_TcpLink;
 
 static void InitPropertyOffsets_TcpLink(PackageManager* packages)
 {
+	// Some games (e.g. Harry Potter 2) ship without the IpDrv package
+	if (!fs::exists(packages->GetSystemFolderPath() / "IpDrv.u"))
+	{
+		memset(&PropOffsets_TcpLink, 0xff, sizeof(PropOffsets_TcpLink));
+		return;
+	}
+
 	UClass* cls = UObject::TryCast<UClass>(packages->GetPackage("IpDrv")->GetUObject("Class", "TcpLink"));
 	if (!cls)
 	{

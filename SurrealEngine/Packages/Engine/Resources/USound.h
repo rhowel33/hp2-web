@@ -32,6 +32,10 @@ public:
 	NameString Format;
 	Array<uint8_t> Data;
 
+	// HP2 stores 24 extra bytes after Format: uint32 (unknown), float duration,
+	// then for "XA" sounds uint32 sample count, bits per sample, channels and sample rate (zero for "wav")
+	uint8_t HP2Header[24] = {};
+
 	Array<float> samples;
 	float duration = 0.0f;
 	int frequency = 0;

@@ -49,8 +49,10 @@ void UStructProperty::LoadStructMemberValue(void* data, ObjectStream* stream)
 
 	for (UProperty* fieldprop : Struct->Properties)
 	{
+		// Static array members (e.g. HP2's "var AnimInfo Pitch[3]") store every element back to back
 		void* fielddata = (uint8_t*)data + fieldprop->DataOffset.DataOffset;
-		fieldprop->LoadStructMemberValue(fielddata, stream);
+		for (int i = 0; i < fieldprop->ArrayDimension; i++)
+			fieldprop->LoadStructMemberValue(fieldprop->GetElement(fielddata, i), stream);
 	}
 }
 
@@ -73,7 +75,8 @@ void UStructProperty::SaveStructMemberValue(void* data, PackageStreamWriter* str
 	for (UProperty* fieldprop : Struct->Properties)
 	{
 		void* fielddata = (uint8_t*)data + fieldprop->DataOffset.DataOffset;
-		fieldprop->SaveStructMemberValue(fielddata, stream);
+		for (int i = 0; i < fieldprop->ArrayDimension; i++)
+			fieldprop->SaveStructMemberValue(fieldprop->GetElement(fielddata, i), stream);
 	}
 }
 
