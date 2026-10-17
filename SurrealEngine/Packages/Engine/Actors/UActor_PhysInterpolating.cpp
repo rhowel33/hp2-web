@@ -7,6 +7,7 @@
 #include "Packages/Engine/Actors/Info/ULevelInfo.h"
 #include "Packages/Engine/Actors/Brush/UMover.h"
 #include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
+#include "Packages/Engine/Actors/Pawn/UPawn.h"
 #include "Packages/Engine/Actors/Keypoint/UInterpolationPoint.h"
 #include "Packages/Engine/Resources/Level/ULevel.h"
 #include "Packages/Engine/Resources/Level/UModel.h"
@@ -14,6 +15,12 @@
 
 void UActor::TickInterpolating(float elapsed)
 {
+	if (engine->LaunchInfo.IsHarryPotter2())
+	{
+		TickInterpolatingHP2(elapsed);
+		return;
+	}
+
 	OldLocation() = Location();
 
 	float timeLeft = elapsed;
@@ -127,3 +134,134 @@ void UActor::TickInterpolating(float elapsed)
 	if (elapsed > 0.0f)
 		Velocity() = (Location() - OldLocation()) / elapsed;
 }
+
+// Property access for HP2 script classes the engine has no C++ class for. Each name is only ever looked up on objects
+// of one class hierarchy, so the offset found on the first object holds for all of them.
+#define HP2_PROPERTY(type, obj, name) ([](UObject* o) -> type* { static PropertyDataOffset offset = o->GetPropertyDataOffset(name); return offset.DataOffset != ~(size_t)0 ? static_cast<type*>(o->PropertyData.Ptr(offset.DataOffset)) : nullptr; }(obj))
+
+static vec3 Bezier(const vec3& p0, const vec3& p1, const vec3& p2, const vec3& p3, float t)
+{
+	float u = 1.0f - t;
+	return p0 * (u * u * u) + p1 * (3.0f * u * u * t) + p2 * (3.0f * u * t * t) + p3 * (t * t * t);
+}
+
+static vec3 BezierTangent(const vec3& p0, const vec3& p1, const vec3& p2, const vec3& p3, float t)
+{
+	float u = 1.0f - t;
+	return (p1 - p0) * (3.0f * u * u) + (p2 - p1) * (6.0f * u * t) + (p3 - p2) * (3.0f * t * t);
+}
+
+// HP2 replaced UT's interpolation physics. The actor being moved owns an InterpolationManager (a SplineManager for
+// Pawn.FollowSplinePath) holding the current segment (Last -> Dest) and PhysAlpha. The engine moves the actor along
+// the bezier Last, Last + Last.StartControlPoint, Dest + Dest.EndControlPoint, Dest at IPSpeed (or Dest.DesiredSpeed),
+// with Dest.PathDist being the segment's length. Arriving calls Dest.InterpolateEnd(manager, true), which picks the
+// next segment, starts a pause or ends the path. bInterpolating_IgnoreRot keeps the actor's rotation; otherwise it
+// faces along the path.
+void UActor::TickInterpolatingHP2(float elapsed)
+{
+	UActor* manager = nullptr;
+	for (auto it = ChildActors.rbegin(); it != ChildActors.rend(); ++it)
+	{
+		if (*it && !(*it)->bDeleteMe() && (*it)->IsA("InterpolationManager"))
+		{
+			manager = *it;
+			break;
+		}
+	}
+	if (!manager || elapsed <= 0.0f)
+		return;
+
+	vec3 startLocation = Location();
+	float totalElapsed = elapsed;
+	bool isSplineManager = manager->IsA("SplineManager");
+
+	for (int iteration = 0; elapsed > 0.0f && iteration < 8 && !manager->bDeleteMe(); iteration++)
+	{
+		UObject** destPtr = HP2_PROPERTY(UObject*, manager, "Dest");
+		UActor* dest = destPtr ? UObject::TryCast<UActor>(*destPtr) : nullptr;
+		float* pause = HP2_PROPERTY(float, manager, "RemainingPause");
+		float* alpha = HP2_PROPERTY(float, manager, "PhysAlpha");
+		float* physRate = HP2_PROPERTY(float, manager, "PhysRate");
+		if (!dest || !pause || !alpha || !physRate)
+			break;
+
+		if (*pause > 0.0f)
+		{
+			if (*pause > elapsed)
+			{
+				*pause -= elapsed;
+				break;
+			}
+			elapsed -= *pause;
+			*pause = 0.0f;
+			CallEvent(dest, "InterpolateEnd", { ExpressionValue::ObjectValue(manager), ExpressionValue::BoolValue(true) });
+			continue;
+		}
+
+		UObject** lastPtr = HP2_PROPERTY(UObject*, manager, "Last");
+		UActor* last = lastPtr ? UObject::TryCast<UActor>(*lastPtr) : nullptr;
+		vec3* destEndControl = HP2_PROPERTY(vec3, dest, "EndControlPoint");
+		vec3* lastStartControl = last ? HP2_PROPERTY(vec3, last, "StartControlPoint") : nullptr;
+		float* pathDistPtr = HP2_PROPERTY(float, dest, "PathDist");
+		float* desiredSpeed = HP2_PROPERTY(float, dest, "DesiredSpeed");
+		float* ipSpeed = HP2_PROPERTY(float, this, "IPSpeed");
+
+		vec3 p0 = last ? last->Location() : startLocation;
+		vec3 p3 = dest->Location();
+		vec3 p1 = p0 + (lastStartControl ? *lastStartControl : vec3(0.0f));
+		vec3 p2 = p3 + (destEndControl ? *destEndControl : vec3(0.0f));
+		float pathDist = (last && pathDistPtr && *pathDistPtr > 0.0f) ? *pathDistPtr : length(p3 - p0);
+
+		float speed = ipSpeed ? *ipSpeed : 0.0f;
+		if (speed <= 0.0f && desiredSpeed)
+			speed = *desiredSpeed;
+
+		float rate = 0.0f;
+		if (speed > 0.0f)
+			rate = pathDist > 0.0f ? speed / pathDist : 1000.0f;
+		else if (!isSplineManager)
+			rate = *physRate;
+		if (rate <= 0.0f)
+			break; // FollowSplinePath ramps IPSpeed up from zero in SplineTick
+
+		float newAlpha = *alpha + rate * elapsed;
+		bool reached = newAlpha >= 1.0f;
+		if (reached)
+		{
+			elapsed -= (1.0f - *alpha) / rate;
+			newAlpha = 1.0f;
+		}
+		else
+		{
+			elapsed = 0.0f;
+		}
+
+		SetLocation(Bezier(p0, p1, p2, p3, newAlpha));
+
+		static PropertyDataOffset ignoreRotOffset = GetPropertyDataOffset("bInterpolating_IgnoreRot");
+		bool ignoreRot = ignoreRotOffset.DataOffset != ~(size_t)0 && BoolValue(ignoreRotOffset);
+		vec3 tangent = BezierTangent(p0, p1, p2, p3, newAlpha);
+		if (!ignoreRot && dot(tangent, tangent) > 0.0001f)
+		{
+			Rotator rot = Rotator::FromVector(tangent);
+			if (UObject::TryCast<UPawn>(this) && !UObject::Cast<UPawn>(this)->bCanFly())
+				rot.Pitch = 0;
+			rot.Roll = Rotation().Roll;
+			SetRotation(rot);
+		}
+
+		if (reached)
+		{
+			*alpha = 0.0f;
+			CallEvent(dest, "InterpolateEnd", { ExpressionValue::ObjectValue(manager), ExpressionValue::BoolValue(true) });
+		}
+		else
+		{
+			*alpha = newAlpha;
+		}
+	}
+
+	Velocity() = (Location() - startLocation) / totalElapsed;
+}
+
+#undef HP2_PROPERTY

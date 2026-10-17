@@ -95,6 +95,8 @@ set(SURREALCOMMON_SOURCES
 	SurrealEngine/Commandlet/RunCommandlet.h
 	SurrealEngine/Commandlet/ScreenshotCommandlet.cpp
 	SurrealEngine/Commandlet/ScreenshotCommandlet.h
+	SurrealEngine/Commandlet/SetDefaultCommandlet.cpp
+	SurrealEngine/Commandlet/SetDefaultCommandlet.h
 	SurrealEngine/HP2/HP2FrontEnd.cpp
 	SurrealEngine/HP2/HP2FrontEnd.h
 	SurrealEngine/Commandlet/ExportCommandlet.cpp

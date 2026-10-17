@@ -50,6 +50,13 @@ void UPlayerPawn::Tick(float elapsed)
 
 void UPlayerPawn::TickRotating(float elapsed)
 {
+	// HP2's third person Harry sets DesiredRotation (camera yaw, cutscene turns) and lets physics turn him
+	if (engine->LaunchInfo.IsHarryPotter2())
+	{
+		UPawn::TickRotating(elapsed);
+		return;
+	}
+
 	if (Physics() == PHYS_Spider)
 		return;
 
