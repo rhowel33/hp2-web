@@ -72,6 +72,20 @@ extern "C" EMSCRIPTEN_KEEPALIVE void SurrealConsoleCommand(const char* command)
 		std::cerr << "Console command failed: " << e.what() << std::endl;
 	}
 }
+
+// Moves the player to a spot and turns it to a yaw (in Unreal rotation units). For testing from the browser
+extern "C" EMSCRIPTEN_KEEPALIVE void SurrealSetPlayerPosition(float x, float y, float z, int yaw)
+{
+	if (!engine || !engine->viewport || !engine->viewport->Actor())
+		return;
+	UPlayerPawn* player = engine->viewport->Actor();
+	player->SetLocation(vec3(x, y, z));
+	Rotator rotation = player->Rotation();
+	rotation.Yaw = yaw;
+	player->SetRotation(rotation);
+	player->DesiredRotation().Yaw = yaw;
+	player->ViewRotation().Yaw = yaw;
+}
 #endif
 
 int GameApp::main(Array<std::string> args)
