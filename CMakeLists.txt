@@ -93,6 +93,8 @@ set(SURREALCOMMON_SOURCES
 	SurrealEngine/Commandlet/QuitCommandlet.h
 	SurrealEngine/Commandlet/RunCommandlet.cpp
 	SurrealEngine/Commandlet/RunCommandlet.h
+	SurrealEngine/Commandlet/ScreenshotCommandlet.cpp
+	SurrealEngine/Commandlet/ScreenshotCommandlet.h
 	SurrealEngine/Commandlet/ExportCommandlet.cpp
 	SurrealEngine/Commandlet/ExportCommandlet.h
 	SurrealEngine/Commandlet/CompilerCommandlet.cpp

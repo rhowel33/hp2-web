@@ -209,6 +209,9 @@ void Engine::Run()
 		// Do NOT pause this Tick event otherwise some messages will stay on screen forever.
 		CallEvent(console, EventName::Tick, { ExpressionValue::FloatValue(levelElapsed) });
 
+		if (LaunchInfo.IsHarryPotter2())
+			OpenHarryPotter2FrontEnd();
+
 		if (EntryLevel && EntryLevel != Level)
 			EntryLevel->Tick(entryLevelElapsed, m_GamePaused);
 		Level->Tick(levelElapsed, m_GamePaused);
@@ -237,6 +240,12 @@ void Engine::Run()
 
 		viewport->SetViewportRect(0, 0, engine->window->GetPixelWidth(), engine->window->GetPixelHeight());
 		render->DrawGame(levelElapsed);
+
+		if (!PendingScreenshot.empty())
+		{
+			SaveScreenshot(PendingScreenshot);
+			PendingScreenshot.clear();
+		}
 
 		// Save the game if there is a request for it
 		if (SaveGameInfo.SaveGameSlot != DONT_SAVE_GAME)
@@ -572,6 +581,73 @@ void Engine::UpdateAudio()
 	audiodev->Update(listener);
 }
 
+void Engine::SaveScreenshot(const std::string& filename)
+{
+	int width = window->GetNativePixelWidth();
+	int height = window->GetNativePixelHeight();
+	if (width <= 0 || height <= 0)
+		return;
+
+	Array<TextureColor> pixels;
+	pixels.resize((size_t)width * height);
+	window->GetRenderDevice()->ReadPixels(pixels.data());
+
+	// 32-bit top-down BMP. ReadPixels returns the device's native byte order, which is BGRA for Vulkan and matches BMP.
+	uint32_t imageSize = (uint32_t)(pixels.size() * sizeof(TextureColor));
+	uint8_t header[54] = { 'B', 'M' };
+	auto put32 = [&](int offset, uint32_t value) { memcpy(header + offset, &value, 4); };
+	auto put16 = [&](int offset, uint16_t value) { memcpy(header + offset, &value, 2); };
+	put32(2, 54 + imageSize);
+	put32(10, 54);
+	put32(14, 40);
+	put32(18, (uint32_t)width);
+	put32(22, (uint32_t)-height);
+	put16(26, 1);
+	put16(28, 32);
+	put32(34, imageSize);
+
+	Array<uint8_t> file;
+	file.resize(54 + (size_t)imageSize);
+	memcpy(file.data(), header, 54);
+	memcpy(file.data() + 54, pixels.data(), imageSize);
+	File::write_all_bytes(filename, file.data(), file.size());
+	LogMessage("Saved screenshot " + filename + " (" + std::to_string(width) + "x" + std::to_string(height) + ")");
+}
+
+UObject* Engine::GetHarryPotter2MenuBook()
+{
+	void* bookProp = console ? console->GetProperty("menuBook") : nullptr;
+	return bookProp ? *static_cast<UObject**>(bookProp) : nullptr;
+}
+
+void Engine::OpenHarryPotter2FrontEnd()
+{
+	// The original HP2 executable showed the EA/WB splash screens (the [FrontEnd] ini section) and then opened
+	// the front end book. Scripts only open it when travelling to the startup map (harry.LoadLevel), so do the
+	// same on a normal boot once HPConsole has created the book (on its first UWindow render).
+	if (m_HP2FrontEndOpened || !LaunchInfo.url.empty())
+		return;
+
+	UObject* book = GetHarryPotter2MenuBook();
+	if (!book)
+		return;
+
+	m_HP2FrontEndOpened = true;
+	book->SetPropertyFromString("bGamePlaying", "False");
+	CallEvent(book, "OpenBook", { ExpressionValue::StringValue("Main") });
+	CallEvent(console, "LaunchUWindow");
+	// The map finished loading before the book existed
+	CallEvent(book, "OnLevelLoadDone");
+}
+
+void Engine::HarryPotter2LevelLoadDone()
+{
+	// The original HP2 engine called FEBook.OnLevelLoadDone after loading a map (no script calls it).
+	// It re-shows the main menu page when the book is open on it, e.g. after returning to the startup map.
+	if (UObject* book = GetHarryPotter2MenuBook())
+		CallEvent(book, "OnLevelLoadDone");
+}
+
 void Engine::ClientTravel(const std::string& newURL, ETravelType travelType, bool transferItems)
 {
 	UnrealURL url(newURL);
@@ -787,6 +863,9 @@ void Engine::LoadMap(const UnrealURL& url, const std::map<std::string, std::stri
 
 	if (LevelInfo->Game())
 		CallEvent(LevelInfo->Game(), "DetailChange", {});
+
+	if (LaunchInfo.IsHarryPotter2())
+		HarryPotter2LevelLoadDone();
 }
 
 void Engine::LoadFromSaveFile(const UnrealURL& url)

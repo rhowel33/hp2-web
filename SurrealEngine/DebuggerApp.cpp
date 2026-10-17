@@ -8,6 +8,7 @@
 #include "Commandlet/ExportCommandlet.h"
 #include "Commandlet/QuitCommandlet.h"
 #include "Commandlet/RunCommandlet.h"
+#include "Commandlet/ScreenshotCommandlet.h"
 #include "Commandlet/CompilerCommandlet.h"
 #include "Commandlet/Debug/CollisionCommandlet.h"
 #include "Commandlet/VM/BreakpointCommandlet.h"
@@ -95,6 +96,7 @@ int DebuggerApp::Main(Array<std::string> args)
 void DebuggerApp::CreateCommandlets()
 {
 	Commandlets.push_back(std::make_unique<RunCommandlet>());
+	Commandlets.push_back(std::make_unique<ScreenshotCommandlet>());
 	Commandlets.push_back(std::make_unique<CompilerCommandlet>());
 	Commandlets.push_back(std::make_unique<NativeCommandlet>());
 	Commandlets.push_back(std::make_unique<ExportCommandlet>());
