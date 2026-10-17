@@ -95,6 +95,17 @@ void RenderSubsystem::DrawVideoFrame(TextureInfo* frame, TextureInfo* background
 	Device->Unlock(true);
 }
 
+void RenderSubsystem::Draw2DFrame(const std::function<void()>& draw)
+{
+	Device->Brightness = engine->client->Brightness;
+	Device->Lock(vec4(0.5f, 0.5f, 0.5f, 1.0f), vec4(0.0f, 0.0f, 0.0f, 1.0f), vec4(0.0f), nullptr, nullptr);
+	ResetCanvas();
+	Device->SetSceneNode(&Canvas.Frame);
+	draw();
+	Device->EndFlash();
+	Device->Unlock(true);
+}
+
 void RenderSubsystem::UpdateTexture(UTexture* tex)
 {
 	if (tex && tex->FrameCounter != TextureFrameCounter)

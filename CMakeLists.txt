@@ -95,6 +95,8 @@ set(SURREALCOMMON_SOURCES
 	SurrealEngine/Commandlet/RunCommandlet.h
 	SurrealEngine/Commandlet/ScreenshotCommandlet.cpp
 	SurrealEngine/Commandlet/ScreenshotCommandlet.h
+	SurrealEngine/HP2/HP2FrontEnd.cpp
+	SurrealEngine/HP2/HP2FrontEnd.h
 	SurrealEngine/Commandlet/ExportCommandlet.cpp
 	SurrealEngine/Commandlet/ExportCommandlet.h
 	SurrealEngine/Commandlet/CompilerCommandlet.cpp

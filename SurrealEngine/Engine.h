@@ -58,6 +58,7 @@ class UConversationList;
 class UDXSaveInfo;
 class UDeusExLevelInfo;
 class URootWindow;
+class HP2FrontEnd;
 class UGC;
 struct TextureInfo;
 struct SceneNode;
@@ -247,6 +248,8 @@ private:
 	UObject* GetHarryPotter2MenuBook();
 	void OpenHarryPotter2FrontEnd();
 	void HarryPotter2LevelLoadDone();
+	void RunHarryPotter2FrontEnd();
+	void StartHarryPotter2Game();
 	void SaveScreenshot(const std::string& filename);
 	void GetLevelInfoObject();
 	void GetLevelObject();
@@ -255,6 +258,7 @@ private:
 	bool m_EditorMode = false; // Set this to true to allow rendering of invisible polys.
 	bool m_GamePaused = false;
 	bool m_HP2FrontEndOpened = false;
+	std::unique_ptr<HP2FrontEnd> hp2FrontEnd; // HP2's launcher screens, shown before any map is loaded
 
 	bool m_DrawDebugDXWindowHierarchy = false; // If set to true, engine will show the Deus Ex window hierarchy
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "VisibleFrame.h"
+#include <functional>
 
 class RenderDevice;
 class UWindow;
@@ -21,6 +22,7 @@ public:
 
 	void DrawEditorViewport();
 	void DrawVideoFrame(TextureInfo* frame, TextureInfo* background);
+	void Draw2DFrame(const std::function<void()>& draw); // A frame with no level, e.g. HP2's front end
 
 	void DrawGame(float levelTimeElapsed);
 	void OnMapLoaded();

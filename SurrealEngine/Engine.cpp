@@ -55,6 +55,7 @@
 #include "Math/FrustumPlanes.h"
 #include "GameWindow.h"
 #include "RenderDevice/RenderDevice.h"
+#include "HP2/HP2FrontEnd.h"
 #include "VM/Frame.h"
 #include "VM/ScriptCall.h"
 #include "Video/VideoPlayer.h"
@@ -158,6 +159,17 @@ void Engine::Startup()
 		PlayAVI({ "playavi", "INTRO.AVI", "N" });
 	}
 
+	objprop = GC::Alloc<UObjectProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
+	vecprop = GC::Alloc<UStructProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
+	rotprop = GC::Alloc<UStructProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
+
+	if (LaunchInfo.IsHarryPotter2() && LaunchInfo.url.empty() && window)
+	{
+		// Like the original executable, show HP2's front end before loading any map
+		hp2FrontEnd = std::make_unique<HP2FrontEnd>(packages->GetRootFolderPath());
+		return;
+	}
+
 	if (!LaunchInfo.noEntryMap)
 		LoadEntryMap();
 
@@ -167,14 +179,16 @@ void Engine::Startup()
 		LoadMap(UnrealURL(GetDefaultURL(packages->GetIniValue("system", "URL", "LocalMap")), LaunchInfo.url));
 
 	LoginPlayer();
-
-	objprop = GC::Alloc<UObjectProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
-	vecprop = GC::Alloc<UStructProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
-	rotprop = GC::Alloc<UStructProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
 }
 
 void Engine::RunFrame()
 {
+	if (hp2FrontEnd)
+	{
+		RunHarryPotter2FrontEnd();
+		return;
+	}
+
 		// Main game loop should consist of these 4 steps:
 		// Tick everything
 		// Render the scene
@@ -675,10 +689,12 @@ UObject* Engine::GetHarryPotter2MenuBook()
 
 void Engine::OpenHarryPotter2FrontEnd()
 {
-	// The original HP2 executable showed the EA/WB splash screens (the [FrontEnd] ini section) and then opened
-	// the front end book. Scripts only open it when travelling to the startup map (harry.LoadLevel), so do the
-	// same on a normal boot once HPConsole has created the book (on its first UWindow render).
-	if (m_HP2FrontEndOpened || !LaunchInfo.url.empty())
+	// FEBook's main page is the developers' level select. The retail game showed its native front end instead
+	// (see HP2FrontEnd) and never opened this on boot, so only do it when started with --url=startup.
+	// Scripts open it themselves when travelling to the startup map (harry.LoadLevel).
+	std::string url = LaunchInfo.url;
+	std::transform(url.begin(), url.end(), url.begin(), [](char c) { return (char)std::tolower((unsigned char)c); });
+	if (m_HP2FrontEndOpened || (url != "startup" && url != "startup.unr"))
 		return;
 
 	UObject* book = GetHarryPotter2MenuBook();
@@ -691,6 +707,66 @@ void Engine::OpenHarryPotter2FrontEnd()
 	CallEvent(console, "LaunchUWindow");
 	// The map finished loading before the book existed
 	CallEvent(book, "OnLevelLoadDone");
+}
+
+void Engine::RunHarryPotter2FrontEnd()
+{
+	float elapsed = CalcTimeElapsed();
+	window->UnlockCursor();
+	GameWindow::ProcessEvents();
+	audiodev->GetDevice()->Update();
+	if (tickDebugger)
+		tickDebugger();
+	hp2FrontEnd->Tick(elapsed);
+
+	UpdateViewportRect();
+	int width = viewport->ViewportWidth();
+	int height = viewport->ViewportHeight();
+	render->Draw2DFrame([&]() { hp2FrontEnd->Draw(render.get(), width, height); });
+
+	if (!PendingScreenshot.empty())
+	{
+		SaveScreenshot(PendingScreenshot);
+		PendingScreenshot.clear();
+	}
+
+	if (hp2FrontEnd->GetAction() != HP2FrontEnd::Action::None)
+		StartHarryPotter2Game();
+}
+
+void Engine::StartHarryPotter2Game()
+{
+	std::unique_ptr<HP2FrontEnd> frontEnd = std::move(hp2FrontEnd);
+	if (frontEnd->GetAction() == HP2FrontEnd::Action::Quit)
+	{
+		quit = true;
+		return;
+	}
+
+	audiodev->SoundVolume = (uint8_t)(frontEnd->NoSound ? 0 : frontEnd->SoundVolume);
+	audiodev->MusicVolume = (uint8_t)(frontEnd->NoSound ? 0 : frontEnd->MusicVolume);
+	client->StartupFullscreen = !frontEnd->RunInWindow;
+
+	// Like the original's SAVESLOT=<n>: the slot is the folder Save\Slot<n>, and the save in it is always Save0.usa
+	packages->SetSaveFolderPath(packages->GetRootFolderPath() / "Save" / ("Slot" + std::to_string(frontEnd->GetSlot())));
+
+	// Show the loading artwork while the first map loads
+	int width = viewport->ViewportWidth();
+	int height = viewport->ViewportHeight();
+	render->Draw2DFrame([&]() { frontEnd->DrawLoadingScreen(render.get(), width, height); });
+
+	window->LockCursor();
+	if (!LaunchInfo.noEntryMap)
+		LoadEntryMap();
+	if (frontEnd->GetAction() == HP2FrontEnd::Action::NewGame)
+		LoadMap(GetDefaultURL("PrivetDr.unr"));
+	else
+		LoadMap(GetDefaultURL(packages->GetIniValue("system", "URL", "LocalMap")));
+	LoginPlayer();
+
+	// The original started the engine with -LOADGAME=0 (Save0.usa in the slot folder)
+	if (frontEnd->GetAction() == HP2FrontEnd::Action::LoadGame)
+		ClientTravel("?load=0", ETravelType::TRAVEL_Absolute, false);
 }
 
 void Engine::HarryPotter2LevelLoadDone()
@@ -1782,6 +1858,12 @@ void Engine::OnWindowMouseMove(const Point& pos)
 	if (playingAvi)
 		return;
 
+	if (hp2FrontEnd)
+	{
+		hp2FrontEnd->MouseMove(pos.x * window->GetDpiScale() - viewport->ViewportX(), pos.y * window->GetDpiScale() - viewport->ViewportY());
+		return;
+	}
+
 	if (engine->dxRootWindow && engine->dxRootWindow->OnWindowMouseMove(pos))
 		return;
 
@@ -1797,6 +1879,13 @@ void Engine::OnWindowMouseDown(const Point& pos, EInputKey key)
 	if (playingAvi)
 		return;
 
+	if (hp2FrontEnd)
+	{
+		if (key == IK_LeftMouse)
+			hp2FrontEnd->MouseDown(pos.x * window->GetDpiScale() - viewport->ViewportX(), pos.y * window->GetDpiScale() - viewport->ViewportY());
+		return;
+	}
+
 	if (engine->dxRootWindow && engine->dxRootWindow->OnWindowMouseDown(pos, key))
 		return;
 
@@ -1805,6 +1894,13 @@ void Engine::OnWindowMouseDown(const Point& pos, EInputKey key)
 
 void Engine::OnWindowMouseDoubleclick(const Point& pos, EInputKey key)
 {
+	if (hp2FrontEnd)
+	{
+		if (key == IK_LeftMouse)
+			hp2FrontEnd->MouseDown(pos.x * window->GetDpiScale() - viewport->ViewportX(), pos.y * window->GetDpiScale() - viewport->ViewportY());
+		return;
+	}
+
 	if (engine->dxRootWindow && engine->dxRootWindow->OnWindowMouseDoubleclick(pos, key))
 		return;
 
@@ -1819,6 +1915,13 @@ void Engine::OnWindowMouseUp(const Point& pos, EInputKey key)
 	if (playingAvi)
 		return;
 
+	if (hp2FrontEnd)
+	{
+		if (key == IK_LeftMouse)
+			hp2FrontEnd->MouseUp(pos.x * window->GetDpiScale() - viewport->ViewportX(), pos.y * window->GetDpiScale() - viewport->ViewportY());
+		return;
+	}
+
 	if (engine->dxRootWindow && engine->dxRootWindow->OnWindowMouseUp(pos, key))
 		return;
 
@@ -1827,7 +1930,7 @@ void Engine::OnWindowMouseUp(const Point& pos, EInputKey key)
 
 void Engine::OnWindowMouseWheel(const Point& pos, EInputKey key)
 {
-	if (playingAvi)
+	if (playingAvi || hp2FrontEnd)
 		return;
 
 	if (engine->dxRootWindow && engine->dxRootWindow->OnWindowMouseWheel(pos, key))
@@ -1839,7 +1942,7 @@ void Engine::OnWindowMouseWheel(const Point& pos, EInputKey key)
 
 void Engine::OnWindowRawMouseMove(int dx, int dy)
 {
-	if (playingAvi)
+	if (playingAvi || hp2FrontEnd)
 		return;
 
 	if (engine->dxRootWindow && engine->dxRootWindow->OnWindowRawMouseMove(dx, dy))
@@ -1851,7 +1954,7 @@ void Engine::OnWindowRawMouseMove(int dx, int dy)
 
 void Engine::OnWindowKeyChar(std::string chars)
 {
-	if (playingAvi)
+	if (playingAvi || hp2FrontEnd)
 		return;
 
 	if (engine->dxRootWindow && engine->dxRootWindow->OnWindowKeyChar(chars))
@@ -1869,6 +1972,12 @@ void Engine::OnWindowKeyDown(EInputKey key)
 		return;
 	}
 
+	if (hp2FrontEnd)
+	{
+		hp2FrontEnd->KeyDown(key);
+		return;
+	}
+
 	if (engine->dxRootWindow && engine->dxRootWindow->OnWindowKeyDown(key))
 		return;
 
@@ -1877,7 +1986,7 @@ void Engine::OnWindowKeyDown(EInputKey key)
 
 void Engine::OnWindowKeyUp(EInputKey key)
 {
-	if (playingAvi)
+	if (playingAvi || hp2FrontEnd)
 		return;
 
 	if (engine->dxRootWindow && engine->dxRootWindow->OnWindowKeyUp(key))
