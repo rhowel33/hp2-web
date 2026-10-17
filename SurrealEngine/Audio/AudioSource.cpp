@@ -367,27 +367,42 @@ public:
 
 		stream_info = stb_vorbis_get_info(handle);
 		stream_eof = false;
+
+		// The decoded frame belonged to the closed decoder
+		pcm = nullptr;
+		pcm_position = 0;
+		pcm_samples = 0;
 	}
 
 	size_t ReadSamples(float* output, size_t requestedsamples) override
 	{
 		int data_requested = requestedsamples / stream_info.channels;
 		int data_left = data_requested;
-		while (!stream_eof && data_left > 0)
+		bool restarted = false;
+		while (data_left > 0)
 		{
-			while (pcm_position == pcm_samples)
+			if (pcm_position == pcm_samples)
 			{
+				if (stream_eof)
+				{
+					// A looped stream continues from the start in the same read. Give up if a restart produced no samples
+					if (!bIsLooped || restarted)
+						break;
+					SeekToSample(0);
+					restarted = true;
+				}
+
 				pcm = nullptr;
 				pcm_position = 0;
 				pcm_samples = 0;
 				int bytes_used = stb_vorbis_decode_frame_pushdata(handle, filedata.data() + stream_byte_offset, filedata.size() - stream_byte_offset, nullptr, &pcm, &pcm_samples);
 				stream_byte_offset += bytes_used;
 				if (bytes_used == 0 || stream_byte_offset == filedata.size())
-				{
 					stream_eof = true;
-					break;
-				}
+				continue;
 			}
+
+			restarted = false;
 
 			int samples = pcm_samples - pcm_position;
 			if (samples > data_left) samples = data_left;
@@ -408,9 +423,6 @@ public:
 			pcm_position += samples;
 			data_left -= samples;
 		}
-
-		if (stream_eof && bIsLooped)
-			SeekToSample(0);
 
 		return (data_requested - data_left) * stream_info.channels;
 	}

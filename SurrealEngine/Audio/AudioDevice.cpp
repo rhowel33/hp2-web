@@ -545,9 +545,11 @@ public:
 		{
 			while (musicQueue.Size() < musicBufferCount)
 			{
-				// render a chunk of music
-				currentMusic->ReadSamples(musicQueue.GetNextFree(), musicBufferSize);
-				musicQueue.Push(musicQueue.GetNextFree());
+				// render a chunk of music. Silence after the end, rather than what was in the buffer before
+				float* buffer = musicQueue.GetNextFree();
+				size_t count = currentMusic->ReadSamples(buffer, musicBufferSize);
+				std::fill(buffer + std::min(count, (size_t)musicBufferSize), buffer + musicBufferSize, 0.0f);
+				musicQueue.Push(buffer);
 			}
 
 			if (!musicPlaying)
