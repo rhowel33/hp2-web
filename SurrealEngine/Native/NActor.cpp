@@ -1179,8 +1179,7 @@ void NActor::IsSoftwareRendering(UObject* Self, BitfieldBool& ReturnValue)
 
 void NActor::GetCurrentKeyState(UObject* Self, uint8_t Key, BitfieldBool& ReturnValue)
 {
-	LogUnimplemented("Actor.GetCurrentKeyState");
-	ReturnValue = false;
+	ReturnValue = engine->KeysDown[Key];
 }
 
 void NActor::ModifySound(UObject* Self, uint8_t parameter, float Value, std::optional<UObject*> Sound, std::optional<uint8_t> Slot, BitfieldBool& ReturnValue)

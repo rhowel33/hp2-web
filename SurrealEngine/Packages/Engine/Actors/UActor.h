@@ -583,6 +583,7 @@ public:
 	UActor* GetBoneAnimChannel(const NameString& RootBone, bool create);
 	Rotator BoneRot(const NameString& Bone);
 	bool GetBoneToWorld(int bone, mat4& boneToWorld);
+	void UpdateWeaponLocation();
 
 	// Tweening blend animation state (per slot)
 	struct

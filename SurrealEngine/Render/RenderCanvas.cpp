@@ -122,11 +122,14 @@ void RenderSubsystem::DrawActor(UActor* actor, bool WireFrame, bool ClearZ)
 	if (ClearZ)
 		Device->ClearZ();
 
+	// Draw it even if hidden, then leave bHidden as it was. HP2's Weapon.RenderOverlays draws the (meshless) wand
+	// through here every frame, and forcing it hidden afterwards hid Harry's wand for good.
+	bool wasHidden = actor->bHidden();
 	actor->bHidden() = false;
 	VisibleMesh vismesh;
 	if (vismesh.DrawMesh(&MainFrame, actor, WireFrame, false))
 		vismesh.DrawMesh(&MainFrame, actor, WireFrame, true);
-	actor->bHidden() = true;
+	actor->bHidden() = wasHidden;
 
 	Device->SetSceneNode(&Canvas.Frame);
 }
@@ -155,11 +158,14 @@ void RenderSubsystem::DrawClippedActor(UActor* actor, bool WireFrame, int X, int
 	if (ClearZ)
 		Device->ClearZ();
 
+	// Draw it even if hidden, then leave bHidden as it was. HP2's Weapon.RenderOverlays draws the (meshless) wand
+	// through here every frame, and forcing it hidden afterwards hid Harry's wand for good.
+	bool wasHidden = actor->bHidden();
 	actor->bHidden() = false;
 	VisibleMesh vismesh;
 	if (vismesh.DrawMesh(&MainFrame, actor, WireFrame, false))
 		vismesh.DrawMesh(&MainFrame, actor, WireFrame, true);
-	actor->bHidden() = true;
+	actor->bHidden() = wasHidden;
 
 	Device->SetSceneNode(&Canvas.Frame);
 }

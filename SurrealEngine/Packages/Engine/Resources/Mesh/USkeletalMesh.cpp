@@ -331,6 +331,20 @@ void USkeletalMesh::SkinPoints(const Array<mat4>& boneToMesh, Array<vec3>& point
 	}
 }
 
+bool USkeletalMesh::GetWeaponToMesh(const Array<mat4>& boneToMesh, mat4& weaponToMesh) const
+{
+	if (WeaponBoneIndex >= boneToMesh.size())
+		return false;
+
+	mat4 adjust = mat4::identity();
+	adjust[0] = WeaponAdjust.XAxis.x; adjust[1] = WeaponAdjust.XAxis.y; adjust[2] = WeaponAdjust.XAxis.z;
+	adjust[4] = WeaponAdjust.YAxis.x; adjust[5] = WeaponAdjust.YAxis.y; adjust[6] = WeaponAdjust.YAxis.z;
+	adjust[8] = WeaponAdjust.ZAxis.x; adjust[9] = WeaponAdjust.ZAxis.y; adjust[10] = WeaponAdjust.ZAxis.z;
+	adjust[12] = WeaponAdjust.Origin.x; adjust[13] = WeaponAdjust.Origin.y; adjust[14] = WeaponAdjust.Origin.z;
+	weaponToMesh = boneToMesh[WeaponBoneIndex] * adjust;
+	return true;
+}
+
 mat4 USkeletalMesh::GetMeshToWorld(UActor* actor, UMesh* mesh)
 {
 	vec3 location = actor->Location() + actor->PrePivot();

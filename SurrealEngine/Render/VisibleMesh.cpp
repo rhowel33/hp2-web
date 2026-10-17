@@ -588,8 +588,30 @@ bool VisibleMesh::DrawSkeletalMesh(VisibleFrame* frame, UActor* actor, UActor* l
 		n = len > 0.0f ? n / len : vec3(0.0f, 0.0f, 1.0f);
 	}
 
+	// The held weapon (HP2: Harry's wand) is drawn at the skeleton's weapon bone, unless scripts hid it
+	mat4 weaponMeshToWorld;
+	UWeapon* weapon = nullptr;
+	if (engine->LaunchInfo.IsHarryPotter2())
+	{
+		UPawn* pawn = UObject::TryCast<UPawn>(actor);
+		weapon = pawn ? pawn->Weapon() : nullptr;
+		UMesh* weaponMesh = weapon && !weapon->bHidden() ? weapon->ThirdPersonMesh() : nullptr;
+		mat4 weaponToMesh;
+		if (weaponMesh && mesh->GetWeaponToMesh(boneToMesh, weaponToMesh))
+			weaponMeshToWorld = ObjectToWorld * weaponToMesh * mat4::scale(weapon->DrawScale()) * weaponMesh->meshToObject;
+		else
+			weapon = nullptr;
+	}
+
 	SetupLodMeshTextures(actor, mesh);
-	return DrawSkinnedFaces(frame, actor, lightLocationActor, mesh, skinnedPoints, skinnedNormals, ObjectToWorld, ObjectNormalToWorld, translucentPass);
+	bool needTranslucentPass = DrawSkinnedFaces(frame, actor, lightLocationActor, mesh, skinnedPoints, skinnedNormals, ObjectToWorld, ObjectNormalToWorld, translucentPass);
+
+	if (weapon)
+	{
+		mat3 weaponNormalToWorld = mat3(weaponMeshToWorld);
+		needTranslucentPass = DrawMeshAtLocation(frame, weapon, actor, weapon->ThirdPersonMesh(), weaponMeshToWorld, weaponNormalToWorld, translucentPass) || needTranslucentPass;
+	}
+	return needTranslucentPass;
 }
 
 bool VisibleMesh::DrawSkinnedFaces(VisibleFrame* frame, UActor* actor, UActor* lightLocationActor, ULodMesh* mesh, const Array<vec3>& points, const Array<vec3>& pointNormals, const mat4& ObjectToWorld, const mat3& ObjectNormalToWorld, bool translucentPass)

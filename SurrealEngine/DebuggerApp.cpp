@@ -13,6 +13,8 @@
 #include "Commandlet/ConsoleCommandlet.h"
 #include "Commandlet/FrontEndCommandlet.h"
 #include "Commandlet/SkelInfoCommandlet.h"
+#include "Commandlet/InputCommandlet.h"
+#include "Commandlet/PropsCommandlet.h"
 #include "Commandlet/CompilerCommandlet.h"
 #include "Commandlet/Debug/CollisionCommandlet.h"
 #include "Commandlet/VM/BreakpointCommandlet.h"
@@ -105,6 +107,8 @@ void DebuggerApp::CreateCommandlets()
 	Commandlets.push_back(std::make_unique<ConsoleCommandlet>());
 	Commandlets.push_back(std::make_unique<FrontEndCommandlet>());
 	Commandlets.push_back(std::make_unique<SkelInfoCommandlet>());
+	Commandlets.push_back(std::make_unique<InputCommandlet>());
+	Commandlets.push_back(std::make_unique<PropsCommandlet>());
 	Commandlets.push_back(std::make_unique<CompilerCommandlet>());
 	Commandlets.push_back(std::make_unique<NativeCommandlet>());
 	Commandlets.push_back(std::make_unique<ExportCommandlet>());

@@ -103,6 +103,10 @@ set(SURREALCOMMON_SOURCES
 	SurrealEngine/Commandlet/FrontEndCommandlet.h
 	SurrealEngine/Commandlet/SkelInfoCommandlet.cpp
 	SurrealEngine/Commandlet/SkelInfoCommandlet.h
+	SurrealEngine/Commandlet/InputCommandlet.cpp
+	SurrealEngine/Commandlet/InputCommandlet.h
+	SurrealEngine/Commandlet/PropsCommandlet.cpp
+	SurrealEngine/Commandlet/PropsCommandlet.h
 	SurrealEngine/HP2/HP2FrontEnd.cpp
 	SurrealEngine/HP2/HP2PersistentActors.cpp
 	SurrealEngine/HP2/HP2PersistentActors.h

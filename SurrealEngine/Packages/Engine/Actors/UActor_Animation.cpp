@@ -786,6 +786,30 @@ static Rotator RotatorFromAxes(vec3 x, vec3 y, vec3 z)
 	return best;
 }
 
+void UActor::UpdateWeaponLocation()
+{
+	// HP2's Pawn.WeaponLoc and WeaponRot are where the held weapon (Harry's wand) is, "updated at every frame".
+	// Scripts use them for the wand tip and for things Harry carries.
+	USkeletalMesh* mesh = UObject::TryCast<USkeletalMesh>(Mesh());
+	if (!mesh || mesh->WeaponBoneIndex >= mesh->RefSkeleton.size() || !IsA("Pawn"))
+		return;
+
+	static PropertyDataOffset locOffset = GetPropertyDataOffset("WeaponLoc");
+	static PropertyDataOffset rotOffset = GetPropertyDataOffset("WeaponRot");
+	if (locOffset.DataOffset == ~(size_t)0 || rotOffset.DataOffset == ~(size_t)0)
+		return;
+
+	Array<mat4> boneToMesh;
+	mesh->GetBoneMatrices(this, boneToMesh);
+	mat4 weaponToMesh;
+	if (!mesh->GetWeaponToMesh(boneToMesh, weaponToMesh))
+		return;
+
+	mat4 weaponToWorld = USkeletalMesh::GetMeshToWorld(this, mesh) * weaponToMesh;
+	Value<vec3>(locOffset) = (weaponToWorld * vec4(0.0f, 0.0f, 0.0f, 1.0f)).xyz();
+	Value<Rotator>(rotOffset) = RotatorFromAxes(vec3(weaponToWorld[0], weaponToWorld[1], weaponToWorld[2]), vec3(weaponToWorld[4], weaponToWorld[5], weaponToWorld[6]), vec3(weaponToWorld[8], weaponToWorld[9], weaponToWorld[10]));
+}
+
 Rotator UActor::BoneRot(const NameString& Bone)
 {
 	mat4 boneToWorld;

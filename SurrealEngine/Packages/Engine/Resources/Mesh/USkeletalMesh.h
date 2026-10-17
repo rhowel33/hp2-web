@@ -65,6 +65,9 @@ public:
 
 	static mat4 GetMeshToWorld(UActor* actor, UMesh* mesh);
 
+	// Where a held weapon goes: the weapon bone's transform adjusted by WeaponAdjust
+	bool GetWeaponToMesh(const Array<mat4>& boneToMesh, mat4& weaponToMesh) const;
+
 	Array<ExtMeshWedge> ExtWedges;
 	Array<vec3> Points;
 	Array<RefSkeletonBone> RefSkeleton;

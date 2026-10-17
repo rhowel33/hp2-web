@@ -1959,9 +1959,12 @@ Array<std::string> Engine::GetSubcommands(const std::string& command)
 		if (endpos == std::string::npos)
 			endpos = command.size();
 
-		std::string subcommand = command.substr(pos, endpos - pos);
-		if (!subcommand.empty())
-			subcommands.push_back(subcommand);
+		// Bindings are written like "AltFire | Button bBroomAction": take the spaces around each command off,
+		// or "AltFire " doesn't match its alias
+		size_t start = command.find_first_not_of(" 	", pos);
+		size_t end = command.find_last_not_of(" 	", endpos - 1);
+		if (start != std::string::npos && start < endpos && end != std::string::npos && end >= start)
+			subcommands.push_back(command.substr(start, end - start + 1));
 		pos = endpos + 1;
 	}
 	return subcommands;
@@ -2309,6 +2312,9 @@ void Engine::InputEvent(EInputKey key, EInputType type, int delta)
 {
 	if (Frame::RunState != FrameRunState::Running || playingAvi)
 		return;
+
+	if (key >= 0 && key < 256 && (type == IST_Press || type == IST_Release))
+		KeysDown[key] = (type == IST_Press);
 
 	bool handled = CallEvent(console, EventName::KeyEvent, { ExpressionValue::ByteValue(key), ExpressionValue::ByteValue(type), ExpressionValue::FloatValue((float)delta) }).ToBool();
 	

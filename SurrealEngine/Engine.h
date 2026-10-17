@@ -115,6 +115,7 @@ public:
 
 	void Key(std::string key);
 	void InputEvent(EInputKey key, EInputType type, int delta = 0);
+	bool KeysDown[256] = {};
 
 	void OnWindowPaint() override;
 	void OnWindowMouseMove(const Point& pos) override;
