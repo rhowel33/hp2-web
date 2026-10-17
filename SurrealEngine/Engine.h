@@ -106,6 +106,7 @@ public:
 	UConversationList* GetDeusExMission();
 
 	void UpdateAudio();
+	void UpdateViewportRect();
 
 	void OpenWindow();
 	void CloseWindow();

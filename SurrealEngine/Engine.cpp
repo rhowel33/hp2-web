@@ -256,7 +256,7 @@ void Engine::RunFrame()
 
 	if (window)
 	{
-		viewport->SetViewportRect(0, 0, engine->window->GetPixelWidth(), engine->window->GetPixelHeight());
+		UpdateViewportRect();
 		render->DrawGame(levelElapsed);
 	}
 
@@ -575,7 +575,7 @@ UnrealMipmap* Engine::PlayVideo(VideoPlayer* video, UnrealMipmap* background)
 			texinfo[0].USize = frame->Width;
 			texinfo[0].VSize = frame->Height;
 
-			viewport->SetViewportRect(0, 0, engine->window->GetPixelWidth(), engine->window->GetPixelHeight());
+			UpdateViewportRect();
 			render->DrawVideoFrame(&texinfo[0], background ? &texinfo[1] : nullptr);
 		}
 	}
@@ -603,6 +603,26 @@ UConversationList* Engine::GetDeusExMission()
 		}
 	}
 	return nullptr;
+}
+
+void Engine::UpdateViewportRect()
+{
+	int width = window->GetPixelWidth();
+	int height = window->GetPixelHeight();
+
+	if (LaunchInfo.IsHarryPotter2())
+	{
+		// HP2 and its UI scripts assume a 4:3 screen (they lay the menus out for 640x480).
+		// Show it pillarboxed (or letterboxed) at the largest 4:3 size that fits.
+		int width43 = height * 4 / 3;
+		if (width43 <= width)
+			viewport->SetViewportRect((width - width43) / 2, 0, width43, height);
+		else
+			viewport->SetViewportRect(0, (height - width * 3 / 4) / 2, width, width * 3 / 4);
+		return;
+	}
+
+	viewport->SetViewportRect(0, 0, width, height);
 }
 
 void Engine::UpdateAudio()
@@ -1767,8 +1787,8 @@ void Engine::OnWindowMouseMove(const Point& pos)
 
 	if (engine->LaunchInfo.ue1Version > 219)
 	{
-		viewport->WindowsMouseX() = (float)(pos.x * window->GetDpiScale());
-		viewport->WindowsMouseY() = (float)(pos.y * window->GetDpiScale());
+		viewport->WindowsMouseX() = (float)(pos.x * window->GetDpiScale() - viewport->ViewportX());
+		viewport->WindowsMouseY() = (float)(pos.y * window->GetDpiScale() - viewport->ViewportY());
 	}
 }
 
