@@ -1845,25 +1845,7 @@ void GLRenderDevice::ReadPixels(TextureColor* Pixels)
 {
 	UnmapVertices();
 
-#if 0
-	GLTexture2D* stagingTexture = nullptr;
-
-	GL_TEXTURE2D_DESC texDesc = {};
-	texDesc.Usage = GL_USAGE_STAGING;
-	texDesc.BindFlags = 0;
-	texDesc.Width = SceneBuffers.Width;
-	texDesc.Height = SceneBuffers.Height;
-	texDesc.MipLevels = 1;
-	texDesc.ArraySize = 1;
-	texDesc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
-	texDesc.SampleDesc.Count = 1;
-	texDesc.SampleDesc.Quality = 0;
-	texDesc.CPUAccessFlags = GL_CPU_ACCESS_READ;
-	HRESULT result = Device->CreateTexture2D(&texDesc, nullptr, &stagingTexture);
-	if (FAILED(result))
-		return;
-	SetDebugName(stagingTexture, "ReadPixels.StagingTexture");
-#endif
+	GLFramebuffer* source = SceneBuffers.PPFramebuffer[0].get();
 	if (GammaCorrectScreenshots)
 	{
 		GLPresentPushConstants pushconstants = GetGLPresentPushConstants();
@@ -1898,55 +1880,39 @@ void GLRenderDevice::ReadPixels(TextureColor* Pixels)
 		SetBlendState(PresentPass.BlendState.get());
 		glDrawArrays(GL_TRIANGLES, 0, 6);
 
-#if 0
-		Context->CopyResource(stagingTexture, SceneBuffers.PPImage[1]);
-#endif
-	}
-	else
-	{
-#if 0
-		Context->CopyResource(stagingTexture, SceneBuffers.PPImage[0]);
-#endif
+		source = SceneBuffers.PPFramebuffer[1].get();
 	}
 
-#if 0
-	GL_MAPPED_SUBRESOURCE mapped = {};
-	result = Context->Map(stagingTexture, 0, GL_MAP_READ, 0, &mapped);
-	if (SUCCEEDED(result))
-	{
-		uint8_t* srcpixels = (uint8_t*)mapped.pData;
-		int w = CurrentSizeX;
-		int h = CurrentSizeY;
-		void* data = Pixels;
+	int w = CurrentSizeX;
+	int h = CurrentSizeY;
+	std::vector<float> srcpixels((size_t)w * h * 4);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, source->Handle);
+	glReadBuffer(GL_COLOR_ATTACHMENT0);
+	glPixelStorei(GL_PACK_ALIGNMENT, 4);
+	glReadPixels(0, 0, w, h, GL_RGBA, GL_FLOAT, srcpixels.data());
 
-		for (int y = 0; y < h; y++)
+	for (int y = 0; y < h; y++)
+	{
+		// The present shader turns the image upside down
+		int desty = GammaCorrectScreenshots ? (h - y - 1) : y;
+		uint8_t* dest = (uint8_t*)Pixels + (size_t)desty * w * 4;
+		const float* src = srcpixels.data() + (size_t)y * w * 4;
+		for (int x = 0; x < w; x++)
 		{
-			int desty = GammaCorrectScreenshots ? y : (h - y - 1);
-			uint8_t* dest = (uint8_t*)data + desty * w * 4;
-			uint16_t* src = (uint16_t*)(srcpixels + y * mapped.RowPitch);
-			for (int x = 0; x < w; x++)
-			{
-				float red = halfToFloatSimple(*(src++));
-				float green = halfToFloatSimple(*(src++));
-				float blue = halfToFloatSimple(*(src++));
-				float alpha = halfToFloatSimple(*(src++));
-
-				dest[0] = (int)clamp(std::round(blue * 255.0f), 0.0f, 255.0f);
-				dest[1] = (int)clamp(std::round(green * 255.0f), 0.0f, 255.0f);
-				dest[2] = (int)clamp(std::round(red * 255.0f), 0.0f, 255.0f);
-				dest[3] = (int)clamp(std::round(alpha * 255.0f), 0.0f, 255.0f);
-				dest += 4;
-			}
+			dest[0] = (int)clamp(std::round(src[2] * 255.0f), 0.0f, 255.0f);
+			dest[1] = (int)clamp(std::round(src[1] * 255.0f), 0.0f, 255.0f);
+			dest[2] = (int)clamp(std::round(src[0] * 255.0f), 0.0f, 255.0f);
+			dest[3] = (int)clamp(std::round(src[3] * 255.0f), 0.0f, 255.0f);
+			dest += 4;
+			src += 4;
 		}
-
-		Context->Unmap(stagingTexture, 0);
 	}
-
-	stagingTexture->Release();
-#endif
 
 	if (IsLocked)
+	{
+		glBindFramebuffer(GL_FRAMEBUFFER, SceneBuffers.Framebuffer->Handle);
 		MapVertices(false);
+	}
 }
 
 void GLRenderDevice::EndFlash()

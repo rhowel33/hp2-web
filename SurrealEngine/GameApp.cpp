@@ -14,6 +14,8 @@
 #include <iostream>
 #ifdef __EMSCRIPTEN__
 #include "Package/PackageManager.h"
+#include "Packages/Engine/UViewport.h"
+#include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
 #include <emscripten.h>
 
 // The browser must get control back after every frame, so the engine is driven from its main loop
@@ -49,6 +51,25 @@ extern "C" EMSCRIPTEN_KEEPALIVE void SurrealSaveConfig()
 	catch (const std::exception& e)
 	{
 		std::cerr << "Could not save the ini files: " << e.what() << std::endl;
+	}
+}
+
+// Runs a console command (such as "savegame") for the player, like a script would. For testing from the browser
+extern "C" EMSCRIPTEN_KEEPALIVE void SurrealConsoleCommand(const char* command)
+{
+	try
+	{
+		if (!engine || !engine->viewport || !engine->viewport->Actor())
+			return;
+		uint32_t foundValue = 0;
+		BitfieldBool found = { &foundValue, 1 };
+		std::string result = engine->ConsoleCommand(engine->viewport->Actor(), command, found);
+		if (!result.empty())
+			LogMessage(result);
+	}
+	catch (const std::exception& e)
+	{
+		std::cerr << "Console command failed: " << e.what() << std::endl;
 	}
 }
 #endif
