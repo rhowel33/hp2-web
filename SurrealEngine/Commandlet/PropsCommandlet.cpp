@@ -7,6 +7,7 @@
 #include "Packages/Core/UClass.h"
 #include "Packages/Engine/Actors/UActor.h"
 #include "Packages/Engine/Resources/Level/ULevel.h"
+#include "Packages/Engine/Resources/Mesh/UMesh.h"
 
 PropsCommandlet::PropsCommandlet()
 {
@@ -36,6 +37,30 @@ void PropsCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 	if (words.empty())
 	{
 		OnPrintHelp(console);
+		return;
+	}
+
+	// "props near <x> <y> <z> <radius>": list actors near a point
+	if (words.size() == 5 && words[0] == "near")
+	{
+		vec3 center((float)std::atof(words[1].c_str()), (float)std::atof(words[2].c_str()), (float)std::atof(words[3].c_str()));
+		float radius = (float)std::atof(words[4].c_str());
+		int count = 0;
+		for (UActor* actor : engine->Level->Actors)
+		{
+			if (!actor)
+				continue;
+			vec3 d = actor->Location() - center;
+			float dist = length(d);
+			if (dist > radius)
+				continue;
+			console->WriteOutput(actor->Name.ToString() + " (" + actor->Class->Name.ToString() + ") dist=" + std::to_string((int)dist) +
+				" at (" + std::to_string((int)actor->Location().x) + "," + std::to_string((int)actor->Location().y) + "," + std::to_string((int)actor->Location().z) + ")" +
+				" draw=" + std::to_string((int)actor->DrawType()) + (actor->bHidden() ? " hidden" : "") + (actor->Mesh() ? " mesh=" + actor->Mesh()->Name.ToString() : std::string()) +
+				(actor->Brush() ? " brush" : "") + " state=" + actor->GetStateName().ToString() + console->NewLine());
+			count++;
+		}
+		console->WriteOutput(std::to_string(count) + " actors" + console->NewLine());
 		return;
 	}
 

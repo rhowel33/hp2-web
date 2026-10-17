@@ -371,13 +371,20 @@ bool USkeletalMesh::GetWeaponToMesh(const Array<mat4>& boneToMesh, mat4& weaponT
 mat4 USkeletalMesh::GetMeshToWorld(UActor* actor, UMesh* mesh)
 {
 	vec3 location = actor->Location() + actor->PrePivot();
-	if (engine->LaunchInfo.IsHarryPotter2() && UObject::TryCast<USkeletalMesh>(mesh))
+	bool hp2Skeletal = engine->LaunchInfo.IsHarryPotter2() && UObject::TryCast<USkeletalMesh>(mesh);
+	if (hp2Skeletal)
 	{
 		// HP2's skeletal meshes have their origin at the feet (bottom of the model), while an actor's Location is the
 		// center of its collision cylinder. Stand the model on the bottom of the cylinder.
 		location.z -= actor->CollisionHeight();
 	}
 	mat4 objectToWorld = mat4::translate(location) * Coords::Rotation(actor->Rotation()).ToMatrix() * mat4::scale(actor->DrawScale());
+	if (hp2Skeletal)
+	{
+		// HP2 mirrors its skeletal meshes in Y: harry's "RightHand" bone holds the wand in his right hand and the
+		// Whomping Willow's branches reach the twigs and the car the level puts at their ends only this way round
+		return objectToWorld * mesh->meshToObject * mat4::scale(vec3(1.0f, -1.0f, 1.0f));
+	}
 	return objectToWorld * mesh->meshToObject;
 }
 

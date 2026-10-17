@@ -588,6 +588,13 @@ bool VisibleMesh::DrawSkeletalMesh(VisibleFrame* frame, UActor* actor, UActor* l
 		n = len > 0.0f ? n / len : vec3(0.0f, 0.0f, 1.0f);
 	}
 
+	// HP2 draws its skeletal meshes mirrored in Y (see USkeletalMesh::GetMeshToWorld), so mirror the normals with them
+	if (engine->LaunchInfo.IsHarryPotter2())
+	{
+		for (vec3& n : skinnedNormals)
+			n.y = -n.y;
+	}
+
 	// The held weapon (HP2: Harry's wand) is drawn at the skeleton's weapon bone, unless scripts hid it
 	mat4 weaponMeshToWorld;
 	UWeapon* weapon = nullptr;

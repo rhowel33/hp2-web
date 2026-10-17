@@ -824,6 +824,8 @@ static Rotator RotatorFromAxes(vec3 x, vec3 y, vec3 z)
 	x = normalize(x);
 	y = normalize(y);
 	z = normalize(z);
+	if (dot(cross(x, y), z) < 0.0f) // Mirrored (HP2 skeletal meshes): keep forward and up
+		y = -y;
 	const float toUnreal = 32768.0f / 3.14159265359f;
 	int yaw = (int)std::round(std::atan2(x.y, x.x) * toUnreal);
 	int pitch = (int)std::round(std::atan2(x.z, std::sqrt(x.x * x.x + x.y * x.y)) * toUnreal);
