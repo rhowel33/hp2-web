@@ -1205,14 +1205,18 @@ void NActor::SaveGameExists(UObject* Self, BitfieldBool& ReturnValue)
 void NActor::PlayMusic(UObject* Self, const std::string& Song, float FadeInTime, int& ReturnValue)
 {
 	ReturnValue = engine->audiodev->PlayMusicFile(Song, FadeInTime);
+	if (ReturnValue != 0)
+		engine->HP2PlayingMusic[ReturnValue] = Song;
 }
 
 void NActor::StopMusic(UObject* Self, int SongHandle, float FadeOutTime)
 {
 	engine->audiodev->StopMusicHandle(SongHandle, FadeOutTime);
+	engine->HP2PlayingMusic.erase(SongHandle);
 }
 
 void NActor::StopAllMusic(UObject* Self, float FadeOutTime)
 {
 	engine->audiodev->StopAllMusic(FadeOutTime);
+	engine->HP2PlayingMusic.clear();
 }

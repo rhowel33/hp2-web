@@ -344,6 +344,8 @@ void Engine::RunFrame()
 			UnrealURL url(ClientTravelInfo.URL);
 			LoadFromSaveFile(url);
 			PossessSavedPlayer();
+			if (LaunchInfo.IsHarryPotter2())
+				RestoreHarryPotter2Music();
 		}
 
 		if (!ClientTravelInfo.URL.Map.empty())
@@ -773,6 +775,28 @@ std::string Engine::GetSaveMapNameKey(int slotNum) const
 	return key;
 }
 
+void Engine::RestoreHarryPotter2Music()
+{
+	// Start the songs that were playing when the game was saved (see SaveHarryPotter2GameIfQueued)
+	audiodev->StopAllMusic(0.0f);
+	HP2PlayingMusic.clear();
+
+	fs::path filename = packages->GetSaveFolderPath() / "Save0.music.txt";
+	if (!fs::exists(filename))
+		return;
+	for (std::string song : File::read_all_lines(filename.string()))
+	{
+		if (!song.empty() && song.back() == '\r')
+			song.pop_back();
+		if (song.empty())
+			continue;
+		int handle = audiodev->PlayMusicFile(song, 1.0f);
+		if (handle != 0)
+			HP2PlayingMusic[handle] = song;
+		LogMessage("Restored music " + song);
+	}
+}
+
 void Engine::SaveHarryPotter2GameIfQueued()
 {
 	UPlayerPawn* player = viewport ? viewport->Actor() : nullptr;
@@ -794,6 +818,12 @@ void Engine::SaveHarryPotter2GameIfQueued()
 	SaveGameToSlot(0, "");
 	if (window)
 		SaveThumbnail((packages->GetSaveFolderPath() / "Save0.bmp").string(), 160, 120);
+
+	// Music isn't part of the level: the triggers that started it have already fired. Keep a list next to the save.
+	std::string music;
+	for (const auto& it : HP2PlayingMusic)
+		music += it.second + "\n";
+	File::write_all_text((packages->GetSaveFolderPath() / "Save0.music.txt").string(), music);
 	LogMessage("Saved game to " + (packages->GetSaveFolderPath() / ("Save0." + packages->GetSaveExtension())).string());
 
 	actors = Level->Actors;

@@ -236,6 +236,7 @@ public:
 	std::function<void()> tickDebugger;
 	std::string PendingScreenshot; // Set by the debugger's screenshot command; saved after the next frame is drawn
 	HP2FrontEnd* GetHarryPotter2FrontEnd() { return hp2FrontEnd.get(); }
+	std::map<int, std::string> HP2PlayingMusic; // Songs HP2 scripts started (by handle), so a save can bring them back
 
 	bool getEditorMode() const { return m_EditorMode; }
 	void setEditorMode(const bool value) { m_EditorMode = value; }
@@ -256,6 +257,7 @@ private:
 	void SaveScreenshot(const std::string& filename);
 	void SaveThumbnail(const std::string& filename, int width, int height);
 	void SaveHarryPotter2GameIfQueued();
+	void RestoreHarryPotter2Music();
 	std::string GetSaveMapNameKey(int slotNum) const;
 	void GetLevelInfoObject();
 	void GetLevelObject();
