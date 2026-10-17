@@ -185,6 +185,17 @@ public:
 	uint32_t* SceneIndexes = nullptr;
 	size_t SceneIndexPos = 0;
 
+	bool SupportsDepthClamp = true;
+	bool SupportsAnisotropy = true;
+
+#ifdef __EMSCRIPTEN__
+	// WebGL can't map buffers. Vertices are written here and uploaded when unmapped
+	std::vector<GLSceneVertex> SceneVertexData;
+	std::vector<uint32_t> SceneIndexData;
+	size_t SceneVertexMapStart = 0;
+	size_t SceneIndexMapStart = 0;
+#endif
+
 	struct
 	{
 		std::shared_ptr<GLVertexShader> PPStep;

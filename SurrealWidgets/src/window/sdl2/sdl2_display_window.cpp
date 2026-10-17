@@ -648,11 +648,20 @@ void SDL2DisplayWindow::OnTimerEvent(const SDL_UserEvent& event)
 
 void SDL2DisplayWindow::CreateGLContext()
 {
+#ifdef __EMSCRIPTEN__
+	// OpenGL ES 3.0 is WebGL 2
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+#else
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 2);
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+#endif
 
 	m_GLContext = SDL_GL_CreateContext(Handle.window);
+	if (!m_GLContext)
+		throw std::runtime_error(std::string("Unable to create OpenGL context:") + SDL_GetError());
 }
 
 void SDL2DisplayWindow::MakeGLContextCurrent()
@@ -665,7 +674,9 @@ void SDL2DisplayWindow::MakeGLContextCurrent()
 
 bool SDL2DisplayWindow::SetGLSwapInterval(int interval)
 {
+#ifndef __EMSCRIPTEN__ // In the browser this would change the main loop timing. Frames always follow requestAnimationFrame
 	SDL_GL_SetSwapInterval(interval);
+#endif
 	return true;
 }
 

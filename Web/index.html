@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SurrealEngine</title>
+<style>
+	html, body { margin: 0; height: 100%; background: #000; color: #ddd; font: 15px/1.5 system-ui, sans-serif; overflow: hidden; }
+	#canvas { display: block; width: 100vw; height: 100vh; object-fit: contain; outline: none; }
+	#overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; background: #0b0b10; }
+	#overlay[hidden] { display: none; }
+	#panel { max-width: 34rem; }
+	h1 { font-size: 1.4rem; margin: 0 0 .75rem; color: #fff; }
+	p { margin: 0 0 1rem; }
+	label.button { display: inline-block; padding: .6rem 1.2rem; border-radius: 6px; background: #6a3fb5; color: #fff; cursor: pointer; }
+	label.button[aria-disabled="true"] { opacity: .5; pointer-events: none; }
+	#folder { display: none; }
+	#status { margin-top: 1rem; min-height: 1.5em; color: #aaa; }
+	#status.error { color: #f77; }
+	#log { position: fixed; left: 0; right: 0; bottom: 0; max-height: 35vh; overflow: auto; margin: 0; padding: 8px; font: 12px/1.35 ui-monospace, monospace; white-space: pre-wrap; background: rgba(0, 0, 0, .8); color: #bbb; }
+	#log[hidden] { display: none; }
+	#log .error { color: #f77; }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+<div id="overlay">
+	<div id="panel">
+		<h1>Harry Potter and the Chamber of Secrets on SurrealEngine</h1>
+		<p>Choose the folder you installed the PC game to: the one containing <code>System</code>, <code>Maps</code> and <code>Textures</code>.</p>
+		<p>Your game files are only loaded into this browser tab. They are not uploaded anywhere.</p>
+		<label class="button" id="choose" aria-disabled="true">Choose game folder<input type="file" id="folder" webkitdirectory multiple></label>
+		<div id="status">Loading engine...</div>
+	</div>
+</div>
+<pre id="log" hidden></pre>
+<script>
+	const overlay = document.getElementById('overlay');
+	const statusLine = document.getElementById('status');
+	const choose = document.getElementById('choose');
+	const folderInput = document.getElementById('folder');
+	const logPanel = document.getElementById('log');
+	const params = new URLSearchParams(location.search);
+	if (params.has('log'))
+		logPanel.hidden = false;
+
+	function setStatus(text, isError) {
+		statusLine.textContent = text;
+		statusLine.classList.toggle('error', !!isError);
+	}
+
+	function log(text, isError) {
+		const line = document.createElement('div');
+		line.textContent = text;
+		if (isError)
+			line.className = 'error';
+		logPanel.appendChild(line);
+		while (logPanel.childNodes.length > 2000)
+			logPanel.removeChild(logPanel.firstChild);
+		logPanel.scrollTop = logPanel.scrollHeight;
+		(isError ? console.error : console.log)(text);
+		if (isError && text.startsWith('Execution could not continue')) {
+			overlay.hidden = false;
+			setStatus(text, true);
+		}
+	}
+
+	var Module = {
+		canvas: document.getElementById('canvas'),
+		print: (text) => log(text, false),
+		printErr: (text) => log(text, true),
+		onRuntimeInitialized: () => {
+			if (params.has('dev'))
+				loadFromDevServer();
+			else {
+				choose.setAttribute('aria-disabled', 'false');
+				setStatus('');
+			}
+		}
+	};
+
+	function writeGameFile(relativePath, data) {
+		const path = '/game/' + relativePath;
+		Module.FS.mkdirTree(path.substring(0, path.lastIndexOf('/')));
+		Module.FS.writeFile(path, data, { canOwn: true });
+	}
+
+	function startGame() {
+		if (!Module.FS.analyzePath('/game/System/Game.exe').exists) {
+			setStatus('That folder doesn\'t look like Harry Potter and the Chamber of Secrets (there is no System/Game.exe).', true);
+			choose.setAttribute('aria-disabled', 'false');
+			return;
+		}
+		overlay.hidden = true;
+		Module.canvas.focus();
+		Module.callMain(['--play', '--logstdout', '/game']);
+	}
+
+	function formatMB(bytes) {
+		return (bytes / (1024 * 1024)).toFixed(0) + ' MB';
+	}
+
+	folderInput.addEventListener('change', async () => {
+		choose.setAttribute('aria-disabled', 'true');
+		const files = Array.from(folderInput.files);
+		const total = files.reduce((sum, file) => sum + file.size, 0);
+		let loaded = 0;
+		for (const file of files) {
+			// Drop the name of the chosen folder itself
+			const relativePath = file.webkitRelativePath.split('/').slice(1).join('/');
+			writeGameFile(relativePath, new Uint8Array(await file.arrayBuffer()));
+			loaded += file.size;
+			setStatus('Reading game files: ' + formatMB(loaded) + ' of ' + formatMB(total));
+		}
+		startGame();
+	});
+
+	// Development only: devserver.mjs serves a local game folder at game/
+	async function loadFromDevServer() {
+		const list = await (await fetch('game-files.json')).json();
+		let loaded = 0;
+		const queue = list.slice();
+		async function worker() {
+			while (queue.length) {
+				const relativePath = queue.shift();
+				const response = await fetch('game/' + relativePath.split('/').map(encodeURIComponent).join('/'));
+				writeGameFile(relativePath, new Uint8Array(await response.arrayBuffer()));
+				setStatus('Loading game files from the dev server: ' + (++loaded) + ' of ' + list.length);
+			}
+		}
+		await Promise.all(Array.from({ length: 6 }, worker));
+		startGame();
+	}
+</script>
+<script async src="SurrealEngine.js"></script>
+</body>
+</html>

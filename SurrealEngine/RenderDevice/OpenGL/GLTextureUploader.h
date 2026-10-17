@@ -94,6 +94,16 @@ private:
 	int BytesPerPixel;
 };
 
+// Swaps red and blue for APIs that can't upload BGRA (WebGL)
+class GLTextureUploader_BGRA8 : public GLTextureUploader
+{
+public:
+	GLTextureUploader_BGRA8() : GLTextureUploader(GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE) { }
+
+	int GetUploadSize(int x, int y, int w, int h) override;
+	void UploadRect(void* dst, UnrealMipmap* mip, int x, int y, int w, int h, TextureColor* palette, bool masked) override;
+};
+
 class GLTextureUploader_4x4Block : public GLTextureUploader
 {
 public:

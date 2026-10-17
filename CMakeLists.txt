@@ -1164,6 +1164,8 @@ elseif(HAIKU)
 elseif(EMSCRIPTEN)
 	# Vulkan isn't available in the browser. Rendering goes through the OpenGL device on WebGL 2
 	list(FILTER SURREALCOMMON_SOURCES EXCLUDE REGEX "SurrealEngine/RenderDevice/Vulkan/")
+	list(FILTER SURREALCOMMON_SOURCES EXCLUDE REGEX "SurrealEngine/RenderDevice/OpenGL/gl_load/") # WebGLCompat.h replaces it
+	list(APPEND SURREALCOMMON_SOURCES SurrealEngine/RenderDevice/OpenGL/WebGLCompat.h)
 	list(REMOVE_ITEM SURREALCOMMON_LIBS surrealgpu)
 	add_definitions(-DUNIX -D_UNIX)
 else()
@@ -1207,7 +1209,6 @@ if(EMSCRIPTEN)
 		-lopenal
 		-sMIN_WEBGL_VERSION=2
 		-sMAX_WEBGL_VERSION=2
-		-sFULL_ES3=1
 		-sALLOW_MEMORY_GROWTH=1
 		-sINITIAL_MEMORY=256MB
 		-sMAXIMUM_MEMORY=4GB
@@ -1222,6 +1223,18 @@ if(EMSCRIPTEN)
 			-lnodefs.js
 			-sEXIT_RUNTIME=1
 			"--pre-js=${CMAKE_CURRENT_SOURCE_DIR}/Web/node-pre.js")
+	else()
+		# index.html copies the player's game files into /game and then calls main.
+		# Windows game files and ini paths don't agree on upper and lower case.
+		target_link_options(SurrealEngine PRIVATE
+			-sINVOKE_RUN=0
+			-sCASE_INSENSITIVE_FS=1
+			-sEXPORTED_RUNTIME_METHODS=callMain,FS)
+		add_custom_command(TARGET SurrealEngine POST_BUILD
+			COMMAND ${CMAKE_COMMAND} -E copy_if_different
+				"${CMAKE_CURRENT_SOURCE_DIR}/Web/index.html"
+				"${CMAKE_CURRENT_SOURCE_DIR}/Web/devserver.mjs"
+				$<TARGET_FILE_DIR:SurrealEngine>)
 	endif()
 else()
 	add_executable(SurrealEditor WIN32 MACOSX_BUNDLE ${SURREALEDITOR_SOURCES})

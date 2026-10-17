@@ -12,11 +12,37 @@
 #include "Utils/File.h"
 #include <stdexcept>
 #include <iostream>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+
+// The browser must get control back after every frame, so the engine is driven from its main loop
+static void RunBrowserFrame(void* data)
+{
+	Engine* engine = static_cast<Engine*>(data);
+	try
+	{
+		engine->RunFrame();
+		if (engine->quit)
+		{
+			emscripten_cancel_main_loop();
+			engine->Shutdown();
+			delete engine;
+		}
+	}
+	catch (const std::exception& e)
+	{
+		emscripten_cancel_main_loop();
+		std::cerr << "Execution could not continue: " << e.what() << std::endl;
+	}
+}
+#endif
 
 int GameApp::main(Array<std::string> args)
 {
-	CommandLine cmd(args);
-	commandline = &cmd;
+	// In the browser the engine keeps running after main returns, so the command line must outlive it
+	static std::unique_ptr<CommandLine> cmd;
+	cmd = std::make_unique<CommandLine>(args);
+	commandline = cmd.get();
 
 	// Headless mode opens no windows at all, so errors go to stdout
 	bool headless = commandline->HasArg("", "--headless");
@@ -60,12 +86,25 @@ int GameApp::main(Array<std::string> args)
 		if (selectedGameIndex >= 0)
 		{
 			GameLaunchInfo info = GameFolderSelection::GetLaunchInfo(selectedGameIndex);
+#ifdef __EMSCRIPTEN__
+			if (!headless)
+			{
+				Engine* engine = new Engine(info);
+				engine->Startup();
+				emscripten_set_main_loop_arg(RunBrowserFrame, engine, 0, false);
+				return 0;
+			}
+#endif
 			Engine engine(info);
 			engine.Run();
 		}
 	}
 	catch (const std::exception& e)
 	{
+#ifdef __EMSCRIPTEN__
+		std::cerr << "Execution could not continue: " << e.what() << std::endl;
+		return 1;
+#endif
 		if (headless)
 		{
 			std::cout << "Execution could not continue: " << e.what() << std::endl;

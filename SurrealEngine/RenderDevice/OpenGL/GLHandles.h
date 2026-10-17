@@ -1,8 +1,14 @@
 #pragma once
 
+#ifdef __EMSCRIPTEN__
+#include "WebGLCompat.h"
+#else
 #include "gl_load/gl_load.h"
+#endif
 #include <utility>
 #include <memory>
+#include <string>
+#include <vector>
 
 class GLTexture
 {
@@ -90,6 +96,11 @@ public:
 
 	GLuint Handle = 0;
 	static const int Type = GL_SHADER;
+
+#ifdef __EMSCRIPTEN__
+	// GLSL ES can't specify sampler bindings in the shader, so they are set after linking
+	std::vector<std::pair<std::string, int>> SamplerBindings;
+#endif
 };
 
 class GLVertexShader : public GLShader

@@ -19,7 +19,11 @@ GLTextureUploader* GLTextureUploader::GetUploader(TextureFormat format)
 		Uploaders[TextureFormat::R5G6B5].reset(new GLTextureUploader_Simple(GL_RGB565, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, 2));
 		Uploaders[TextureFormat::BC1].reset(new GLTextureUploader_4x4Block(GL_COMPRESSED_RGBA_S3TC_DXT1_EXT, 0, 0, 8)); // To do: GL_COMPRESSED_RGB_S3TC_DXT1_EXT and also needs different upload
 		Uploaders[TextureFormat::RGB8].reset(new GLTextureUploader_RGB8());
+#ifdef __EMSCRIPTEN__
+		Uploaders[TextureFormat::BGRA8].reset(new GLTextureUploader_BGRA8()); // WebGL can't upload BGRA
+#else
 		Uploaders[TextureFormat::BGRA8].reset(new GLTextureUploader_Simple(GL_RGBA8, GL_BGRA, GL_UNSIGNED_BYTE, 4));
+#endif
 		Uploaders[TextureFormat::RGBA32_F].reset(new GLTextureUploader_Simple(GL_RGBA32F, GL_RGBA, GL_FLOAT, 16));
 	}
 
@@ -287,6 +291,32 @@ void GLTextureUploader_Simple::UploadRect(void* d, UnrealMipmap* mip, int x, int
 	{
 		memcpy(dst, src, size);
 		dst += size;
+		src += pitch;
+	}
+}
+
+/////////////////////////////////////////////////////////////////////////////
+
+int GLTextureUploader_BGRA8::GetUploadSize(int x, int y, int w, int h)
+{
+	return w * h * 4;
+}
+
+void GLTextureUploader_BGRA8::UploadRect(void* d, UnrealMipmap* mip, int x, int y, int w, int h, TextureColor* palette, bool masked)
+{
+	int pitch = mip->Width * 4;
+	uint8_t* src = mip->Data.data() + x * 4 + y * pitch;
+	uint8_t* dst = (uint8_t*)d;
+	for (int i = 0; i < h; i++)
+	{
+		for (int j = 0; j < w; j++)
+		{
+			dst[0] = src[j * 4 + 2];
+			dst[1] = src[j * 4 + 1];
+			dst[2] = src[j * 4 + 0];
+			dst[3] = src[j * 4 + 3];
+			dst += 4;
+		}
 		src += pitch;
 	}
 }

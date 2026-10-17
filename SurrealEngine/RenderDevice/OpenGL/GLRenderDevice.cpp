@@ -9,6 +9,9 @@
 #include "Packages/Engine/Resources/Level/UModel.h"
 #include <surrealwidgets/core/widget.h>
 #include <cmath>
+#ifdef __EMSCRIPTEN__
+#include <regex>
+#endif
 
 static Widget* InitGLWidget = nullptr;
 extern "C"
@@ -33,6 +36,11 @@ GLRenderDevice::~GLRenderDevice()
 
 int GLRenderDevice::GetSettingsMultisample()
 {
+#ifdef __EMSCRIPTEN__
+	// WebGL 2 has no multisample textures
+	return 0;
+#endif
+
 	switch (AntialiasMode)
 	{
 	default:
@@ -57,6 +65,17 @@ bool GLRenderDevice::Init(int NewX, int NewY, bool Fullscreen)
 		InitGLWidget = nullptr;
 		if (result == ogl_LOAD_FAILED)
 			throw std::runtime_error("ogl_LoadFunctions failed");
+
+#ifdef __EMSCRIPTEN__
+		// Emscripten enables every WebGL extension it knows about. Check which ones the browser has
+		std::string extensions = (const char*)glGetString(GL_EXTENSIONS);
+		SupportsDepthClamp = extensions.find("EXT_depth_clamp") != std::string::npos;
+		SupportsAnisotropy = extensions.find("EXT_texture_filter_anisotropic") != std::string::npos;
+		if (extensions.find("EXT_color_buffer_float") == std::string::npos && extensions.find("EXT_color_buffer_half_float") == std::string::npos)
+			throw std::runtime_error("WebGL extension EXT_color_buffer_float is not available");
+		SceneVertexData.resize(SceneVertexBufferSize);
+		SceneIndexData.resize(SceneIndexBufferSize);
+#endif
 
 		CreateScenePass();
 		CreatePresentPass();
@@ -223,7 +242,10 @@ void GLRenderDevice::ResizeSceneBuffers(int width, int height, int multisample)
 	glBindFramebuffer(GL_FRAMEBUFFER, SceneBuffers.Framebuffer->Handle);
 	SetDebugName(SceneBuffers.Framebuffer, "SceneBuffers.Framebuffer");
 	glFramebufferTexture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, SceneBuffers.ColorBuffer->Handle, 0);
+#ifndef __EMSCRIPTEN__
+	// WebGL refuses to draw with blending enabled when an integer buffer is attached, and it can't disable blending per buffer
 	glFramebufferTexture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, SceneBuffers.HitBuffer->Handle, 0);
+#endif
 	glFramebufferTexture(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, SceneBuffers.DepthBuffer->Handle, 0);
 	ThrowIfGLError("Creating SceneBuffers.Framebuffer failed");
 
@@ -486,7 +508,11 @@ void GLRenderDevice::CreateSceneSamplers()
 		GLuint sampler = ScenePass.Samplers[i]->Handle;
 
 		int dummyMipmapCount = (i >> 2) & 3;
+#ifdef __EMSCRIPTEN__
+		GLint addressmode = (i & 2) ? GL_CLAMP_TO_EDGE : GL_REPEAT; // WebGL has no mirror clamp
+#else
 		GLint addressmode = (i & 2) ? GL_MIRROR_CLAMP_TO_EDGE : GL_REPEAT;
+#endif
 
 #if 0
 		glSamplerParameteri(sampler, GL_TEXTURE_MIN_FILTER, (i & 1) ? GL_NEAREST : GL_LINEAR);
@@ -494,14 +520,16 @@ void GLRenderDevice::CreateSceneSamplers()
 #else
 		glSamplerParameteri(sampler, GL_TEXTURE_MIN_FILTER, (i & 1) ? GL_NEAREST_MIPMAP_NEAREST : GL_LINEAR_MIPMAP_LINEAR);
 		glSamplerParameteri(sampler, GL_TEXTURE_MAG_FILTER, (i & 1) ? GL_NEAREST : GL_LINEAR);
-		if (i & 1)
-			glSamplerParameterf(sampler, GL_TEXTURE_MAX_ANISOTROPY_EXT, 8.0f); // To do: we should check for this extension
+		if ((i & 1) && SupportsAnisotropy)
+			glSamplerParameterf(sampler, GL_TEXTURE_MAX_ANISOTROPY_EXT, 8.0f);
 #endif
 		glSamplerParameteri(sampler, GL_TEXTURE_WRAP_S, addressmode);
 		glSamplerParameteri(sampler, GL_TEXTURE_WRAP_T, addressmode);
 		glSamplerParameteri(sampler, GL_TEXTURE_WRAP_R, addressmode);
 		glSamplerParameterf(sampler, GL_TEXTURE_MIN_LOD, (float)dummyMipmapCount);
+#ifndef __EMSCRIPTEN__ // WebGL samplers have no LOD bias
 		glSamplerParameterf(sampler, GL_TEXTURE_LOD_BIAS, (float)dummyMipmapCount + LODBias);
+#endif
 
 		ThrowIfGLError("Could not create sampler");
 	}
@@ -901,6 +929,31 @@ void GLRenderDevice::MapVertices(bool nextBuffer)
 		Stats.BuffersUsed++;
 	}
 
+#ifdef __EMSCRIPTEN__
+	if (!SceneVertices)
+	{
+		if (nextBuffer)
+		{
+			glBindBuffer(GL_ARRAY_BUFFER, ScenePass.VertexBuffer->Handle);
+			glBufferData(GL_ARRAY_BUFFER, SceneVertexBufferSize * sizeof(GLSceneVertex), nullptr, GL_STREAM_DRAW);
+		}
+		SceneVertices = SceneVertexData.data();
+		SceneVertexMapStart = GLSceneVertexPos;
+	}
+
+	if (!SceneIndexes)
+	{
+		if (nextBuffer)
+		{
+			glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ScenePass.IndexBuffer->Handle);
+			glBufferData(GL_ELEMENT_ARRAY_BUFFER, SceneIndexBufferSize * sizeof(uint32_t), nullptr, GL_STREAM_DRAW);
+		}
+		SceneIndexes = SceneIndexData.data();
+		SceneIndexMapStart = SceneIndexPos;
+	}
+	return;
+#endif
+
 	if (!SceneVertices)
 	{
 		glBindBuffer(GL_ARRAY_BUFFER, ScenePass.VertexBuffer->Handle);
@@ -926,6 +979,30 @@ void GLRenderDevice::MapVertices(bool nextBuffer)
 
 void GLRenderDevice::UnmapVertices()
 {
+#ifdef __EMSCRIPTEN__
+	// Upload only what was written since the buffers were mapped
+	if (SceneVertices)
+	{
+		if (GLSceneVertexPos > SceneVertexMapStart)
+		{
+			glBindBuffer(GL_ARRAY_BUFFER, ScenePass.VertexBuffer->Handle);
+			glBufferSubData(GL_ARRAY_BUFFER, SceneVertexMapStart * sizeof(GLSceneVertex), (GLSceneVertexPos - SceneVertexMapStart) * sizeof(GLSceneVertex), SceneVertexData.data() + SceneVertexMapStart);
+		}
+		SceneVertices = nullptr;
+	}
+
+	if (SceneIndexes)
+	{
+		if (SceneIndexPos > SceneIndexMapStart)
+		{
+			glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ScenePass.IndexBuffer->Handle);
+			glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, SceneIndexMapStart * sizeof(uint32_t), (SceneIndexPos - SceneIndexMapStart) * sizeof(uint32_t), SceneIndexData.data() + SceneIndexMapStart);
+		}
+		SceneIndexes = nullptr;
+	}
+	return;
+#endif
+
 	if (SceneVertices)
 	{
 		glBindBuffer(GL_ARRAY_BUFFER, ScenePass.VertexBuffer->Handle);
@@ -984,7 +1061,11 @@ void GLRenderDevice::Lock(vec4 InFlashScale, vec4 InFlashFog, vec4 ScreenClear, 
 	float zero[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 	glBindFramebuffer(GL_FRAMEBUFFER, SceneBuffers.Framebuffer->Handle);
 	GLenum bufs[2] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
+#ifdef __EMSCRIPTEN__
+	glDrawBuffers(1, bufs); // No hit buffer in WebGL builds
+#else
 	glDrawBuffers(2, bufs);
+#endif
 
 	GLViewport viewport = {};
 	viewport.Width = (float)CurrentSizeX;
@@ -2014,15 +2095,20 @@ void GLRenderDevice::SetRasterizerState(GLRasterizerState* rasterizerState)
 
 	glFrontFace(rasterizerState->desc.FrontCounterClockwise ? GL_CCW : GL_CW);
 
-	if (rasterizerState->desc.DepthClipEnable)
-		glEnable(GL_DEPTH_CLAMP);
-	else
-		glDisable(GL_DEPTH_CLAMP);
+	if (SupportsDepthClamp)
+	{
+		if (rasterizerState->desc.DepthClipEnable)
+			glEnable(GL_DEPTH_CLAMP);
+		else
+			glDisable(GL_DEPTH_CLAMP);
+	}
 
+#ifndef __EMSCRIPTEN__ // Always on in WebGL
 	if (rasterizerState->desc.MultisampleEnable)
 		glEnable(GL_MULTISAMPLE);
 	else
 		glDisable(GL_MULTISAMPLE);
+#endif
 }
 
 void GLRenderDevice::SetUniformBuffers(int start, int count, GLBuffer** buffers)
@@ -2200,8 +2286,47 @@ std::shared_ptr<GLProgram> GLRenderDevice::CreateProgram(const std::string& prog
 		log.resize(length);
 		throw std::runtime_error("Could not link program'" + programName + "':" + log);
 	}
+
+#ifdef __EMSCRIPTEN__
+	glUseProgram(program->Handle);
+	for (GLShader* shader : { (GLShader*)vertexShader.get(), (GLShader*)fragmentShader.get() })
+	{
+		for (const auto& binding : shader->SamplerBindings)
+		{
+			GLint location = glGetUniformLocation(program->Handle, binding.first.c_str());
+			if (location != -1)
+				glUniform1i(location, binding.second);
+		}
+	}
+	glUseProgram(0);
+#endif
+
 	return program;
 }
+
+#ifdef __EMSCRIPTEN__
+
+// GLSL ES 3.00 doesn't allow binding qualifiers or locations on varyings. Remove them and remember the sampler bindings
+static std::string ConvertToGlslES(const std::string& source, bool vertexShader, std::vector<std::pair<std::string, int>>& samplerBindings)
+{
+	std::regex samplerRegex(R"(layout\s*\(\s*binding\s*=\s*(\d+)\s*\)\s*uniform\s+(\w+)\s+(\w+)\s*;)");
+	std::string code;
+	auto last = source.cbegin();
+	for (auto it = std::sregex_iterator(source.begin(), source.end(), samplerRegex); it != std::sregex_iterator(); ++it)
+	{
+		const std::smatch& match = *it;
+		samplerBindings.push_back({ match[3].str(), std::stoi(match[1].str()) });
+		code.append(last, match[0].first);
+		code += "uniform " + match[2].str() + " " + match[3].str() + ";";
+		last = match[0].second;
+	}
+	code.append(last, source.cend());
+
+	std::regex varyingRegex(vertexShader ? R"(layout\s*\(\s*location\s*=\s*\d+\s*\)\s*((?:flat\s+|centroid\s+)*out\b))" : R"(layout\s*\(\s*location\s*=\s*\d+\s*\)\s*((?:flat\s+|centroid\s+)*in\b))");
+	return std::regex_replace(code, varyingRegex, "$1");
+}
+
+#endif
 
 std::shared_ptr<GLVertexShader> GLRenderDevice::CreateVertexShader(const std::string& shaderName, const std::string& filename, const std::vector<std::string> defines)
 {
@@ -2221,7 +2346,11 @@ std::shared_ptr<GLFragmentShader> GLRenderDevice::CreateFragmentShader(const std
 
 void GLRenderDevice::CompileGlsl(GLShader* shader, const std::string& filename, const std::vector<std::string> defines)
 {
+#ifdef __EMSCRIPTEN__
+	std::string code = "#version 300 es\r\nprecision highp float;\r\nprecision highp int;\r\nprecision highp sampler2D;\r\n";
+#else
 	std::string code = "#version 420\r\n";
+#endif
 	for (const std::string& define : defines)
 	{
 		code += "#define ";
@@ -2229,7 +2358,13 @@ void GLRenderDevice::CompileGlsl(GLShader* shader, const std::string& filename, 
 		code += "\r\n";
 	}
 	code += "#line 1\r\n";
+#ifdef __EMSCRIPTEN__
+	GLint shaderType = 0;
+	glGetShaderiv(shader->Handle, GL_SHADER_TYPE, &shaderType);
+	code += ConvertToGlslES(GLFileResource::readAllText(filename), shaderType == GL_VERTEX_SHADER, shader->SamplerBindings);
+#else
 	code += GLFileResource::readAllText(filename);
+#endif
 
 	GLchar* source = (GLchar*)code.data();
 	GLint length = (GLint)code.size();
