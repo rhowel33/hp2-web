@@ -3,6 +3,7 @@
 #include "GameWindow.h"
 #include "LauncherSettings.h"
 #include "RenderDevice/RenderDevice.h"
+#include "Utils/CommandLine.h"
 #include <surrealgpu/vulkansurface.h>
 #include <surrealgpu/vulkancompatibledevice.h>
 #include <surrealgpu/vulkanbuilders.h>
@@ -163,6 +164,16 @@ std::unique_ptr<GameWindow> GameWindow::Create(GameWindowHost* windowHost)
 	case RenderDeviceType::D3D12: api = RenderAPI::D3D12; break;
 	case RenderDeviceType::OpenGL: api = RenderAPI::OpenGL; break;
 	}
+
+	// Allow overriding the launcher setting without saving it
+	std::string renderDevice = commandline->GetArg("", "--renderdevice");
+	if (renderDevice == "vulkan")
+		api = RenderAPI::Vulkan;
+	else if (renderDevice == "d3d11")
+		api = RenderAPI::D3D11;
+	else if (renderDevice == "opengl")
+		api = RenderAPI::OpenGL;
+
 	return std::make_unique<GameWindow>(windowHost, api);
 }
 

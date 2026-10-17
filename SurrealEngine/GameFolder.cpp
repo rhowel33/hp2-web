@@ -53,6 +53,8 @@ GameLaunchInfo GameFolderSelection::GetLaunchInfo(int selectedGame)
 	info.ue1Version = commandline->GetArgInt("-e", "--engineversion", info.ue1Version);
 	info.gameName = commandline->GetArg("-g", "--game", info.gameName);
 	info.noEntryMap = commandline->HasArg("-n", "--noentrymap") || info.noEntryMap;
+	info.headless = commandline->HasArg("", "--headless");
+	info.frameLimit = commandline->GetArgInt("", "--frames", 0);
 	info.url = commandline->GetArg("-u", "--url", info.url);
 	return info;
 }

@@ -110,12 +110,28 @@ Engine::~Engine()
 	if (audiodev)
 		audiodev->ShutdownDevice();
 
+	// Exceptions must not escape the destructor. The folder doesn't exist on a fresh install
+	try
+	{
+		Directory::create((Directory::localAppData() / "SurrealEngine").string());
 	Logger::Get()->SaveLogAsPlaintext((Directory::localAppData() / "SurrealEngine/SE-Log-LastRun.txt").string());
+	}
+	catch (const std::exception&)
+	{
+	}
 
 	engine = nullptr;
 }
 
 void Engine::Run()
+{
+	Startup();
+	while (!quit)
+		RunFrame();
+	Shutdown();
+}
+
+void Engine::Startup()
 {
 	LogMessage("Game: " + LaunchInfo.gameName + " (Version: " + LaunchInfo.gameVersionString + ")");
 	LoadEngineSettings();
@@ -124,14 +140,17 @@ void Engine::Run()
 	LogMessage("Loaded key bindings");
 	LogGamePackageSHA1Sums();
 
+	if (!LaunchInfo.headless)
 	OpenWindow();
 
 	audiodev->InitDevice();
+	if (window)
 	render = std::make_unique<RenderSubsystem>(window->GetRenderDevice());
 
 	if (engine->LaunchInfo.ue1Version > 219 && !client->StartupFullscreen)
 		viewport->bWindowsMouseAvailable() = true;
 
+	if (window)
 	window->LockCursor();
 
 	if (packages->IsKlingonHonorGuard())
@@ -149,16 +168,13 @@ void Engine::Run()
 
 	LoginPlayer();
 
-	auto objprop = GC::Alloc<UObjectProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
-	auto vecprop = GC::Alloc<UStructProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
-	auto rotprop = GC::Alloc<UStructProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
+	objprop = GC::Alloc<UObjectProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
+	vecprop = GC::Alloc<UStructProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
+	rotprop = GC::Alloc<UStructProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
+}
 
-	bool firstCall = true;
-
-	float currentZoneTimeDilation = 1.0f; // Unreal 227 allows zones to specify their own time dilations
-
-	while (!quit)
-	{
+void Engine::RunFrame()
+{
 		// Main game loop should consist of these 4 steps:
 		// Tick everything
 		// Render the scene
@@ -167,11 +183,11 @@ void Engine::Run()
 
 		// Tick everything
 		if (LaunchInfo.IsUnreal1_227() && viewport->Actor())
-			currentZoneTimeDilation = viewport->Actor()->PlayerReplicationInfo()->PlayerZone()->ZoneTimeDilation();
+		CurrentZoneTimeDilation = viewport->Actor()->PlayerReplicationInfo()->PlayerZone()->ZoneTimeDilation();
 
 		float realTimeElapsed = CalcTimeElapsed();
-		float entryLevelElapsed = EntryLevel ? realTimeElapsed * clamp(EntryLevelInfo->TimeDilation() * currentZoneTimeDilation, 0.0025f, 25.0f) : 0.0f;
-		float levelElapsed = realTimeElapsed * clamp(LevelInfo->TimeDilation() * currentZoneTimeDilation, 0.0025f, 25.0f);
+	float entryLevelElapsed = EntryLevel ? realTimeElapsed * clamp(EntryLevelInfo->TimeDilation() * CurrentZoneTimeDilation, 0.0025f, 25.0f) : 0.0f;
+	float levelElapsed = realTimeElapsed * clamp(LevelInfo->TimeDilation() * CurrentZoneTimeDilation, 0.0025f, 25.0f);
 
 		TotalTime += realTimeElapsed;
 
@@ -238,8 +254,11 @@ void Engine::Run()
 
 		UpdateAudio();
 
+	if (window)
+	{
 		viewport->SetViewportRect(0, 0, engine->window->GetPixelWidth(), engine->window->GetPixelHeight());
 		render->DrawGame(levelElapsed);
+	}
 
 		if (!PendingScreenshot.empty())
 		{
@@ -329,10 +348,24 @@ void Engine::Run()
 				LoginPlayer();
 			}
 		}
-	}
 
+	FrameCount++;
+	if (LaunchInfo.frameLimit > 0 && FrameCount >= LaunchInfo.frameLimit)
+	{
+		LogMessage("Frame limit reached after " + std::to_string(FrameCount) + " frames");
+		quit = true;
+	}
+}
+
+void Engine::Shutdown()
+{
 	LogMessage("Shutting down...");
+	if (window)
 	window->UnlockCursor();
+
+	// Headless runs are for testing and must not change the game's ini files
+	if (LaunchInfo.headless)
+		return;
 
 	LogMessage("Saving configurations...");
 	if (packages->MissingSESystemIni())
@@ -959,6 +992,7 @@ void Engine::PossessSavedPlayer()
 	viewport->Actor()->Player() = viewport;
 	CallEvent(viewport->Actor(), EventName::Possess);
 
+	if (render)
 	render->OnMapLoaded();
 }
 
@@ -1119,6 +1153,7 @@ void Engine::LoginPlayer()
 	CallEvent(pawn, EventName::TravelPostAccept);
 	CallEvent(LevelInfo->Game(), EventName::PostLogin, { ExpressionValue::ObjectValue(pawn) });
 
+	if (render)
 	render->OnMapLoaded();
 }
 
@@ -1144,6 +1179,10 @@ UObject* Engine::FindObject(NameString name, NameString className)
 float Engine::CalcTimeElapsed()
 {
 	using namespace std::chrono;
+
+	// Fixed time steps make headless test runs deterministic
+	if (LaunchInfo.headless)
+		return 1.0f / 60.0f;
 
 	uint64_t currentTime = duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
 	if (lastTime == 0)
@@ -1251,6 +1290,8 @@ std::string Engine::ConsoleCommand(UObject* context, const std::string& commandl
 	{
 		if (LaunchInfo.IsHarryPotter1()) // FEOptionsPage.IsSupportedResolution is so sad :)
 			return "1024x768";
+		if (!window) // Headless
+			return "1024x768";
 		return window->GetAvailableResolutions();
 	}
 	else if (command == "getcolordepths")
@@ -1259,6 +1300,8 @@ std::string Engine::ConsoleCommand(UObject* context, const std::string& commandl
 	}
 	else if (command == "getcurrentres")
 	{
+		if (!window) // Headless
+			return "1024x768";
 		int width = window->GetPixelWidth();
 		int height = window->GetPixelHeight();
 
@@ -1692,6 +1735,7 @@ void Engine::TickWindow()
 	InputEvent(IK_MouseX, IST_Axis, 0);
 	InputEvent(IK_MouseY, IST_Axis, 0);
 
+	if (window)
 	GameWindow::ProcessEvents();
 
 	if (MouseMoveX != 0 || MouseMoveY != 0)

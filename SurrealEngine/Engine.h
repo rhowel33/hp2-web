@@ -51,6 +51,8 @@ class UnrealURL;
 class VideoPlayer;
 class UnrealMipmap;
 class UFloatProperty;
+class UObjectProperty;
+class UStructProperty;
 class UConversationMissionList;
 class UConversationList;
 class UDXSaveInfo;
@@ -71,6 +73,9 @@ public:
 	~Engine();
 
 	void Run();
+	void Startup();
+	void RunFrame();
+	void Shutdown();
 	void ClientTravel(const std::string& URL, ETravelType travelType, bool transferItems);
 	UnrealURL GetDefaultURL(const std::string& map);
 	void LoadEntryMap();
@@ -199,6 +204,14 @@ public:
 	vec3 PlayerHitLocation = vec3(0.0f);
 
 	bool quit = false;
+	int FrameCount = 0;
+
+	// Script call arguments for PlayerCalcView
+	UObjectProperty* objprop = nullptr;
+	UStructProperty* vecprop = nullptr;
+	UStructProperty* rotprop = nullptr;
+
+	float CurrentZoneTimeDilation = 1.0f; // Unreal 227 allows zones to specify their own time dilations
 
 	uint64_t lastTime = 0;
 

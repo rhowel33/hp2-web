@@ -684,7 +684,34 @@ public:
 	float globalSoundVolume = 1.0f;
 };
 
+class NullAudioDevice : public AudioDevice
+{
+public:
+	void AddSound(USound* sound) override { }
+	void RemoveSound(USound* sound) override { }
+	bool IsPlaying(int channel) override { return false; }
+	int GetTotalChannels() override { return 32; }
+	void PlaySound(int channel, USound* sound, vec3& location, float volume, float radius, float pitch) override { }
+	void PlayMusic(std::unique_ptr<AudioSource> source) override { }
+	void UpdateSound(int channel, USound* sound, vec3& location, float volume, float radius, float pitch) override { }
+	void StopSound(int channel) override { }
+	void SetMusicVolume(float volume) override { }
+	void SetSoundVolume(float volume) override { }
+	void Update() override { }
+};
+
 std::unique_ptr<AudioDevice> AudioDevice::Create(int frequency, int numVoices, int musicBufferCount, int musicBufferSize)
 {
-	return std::make_unique<OpenALAudioDevice>(frequency, numVoices, musicBufferCount, musicBufferSize);
+	if (engine->LaunchInfo.headless)
+		return std::make_unique<NullAudioDevice>();
+
+	try
+	{
+		return std::make_unique<OpenALAudioDevice>(frequency, numVoices, musicBufferCount, musicBufferSize);
+	}
+	catch (const std::exception& e)
+	{
+		LogMessage(std::string("Could not open the audio device, continuing without sound: ") + e.what());
+		return std::make_unique<NullAudioDevice>();
+	}
 }
