@@ -6,10 +6,21 @@
 #include "VM/Frame.h"
 #include "Packages/Engine/Resources/Mesh/USkeletalMesh.h"
 #include "Engine.h"
+#include "Math/coords.h"
+#include "Package/PackageManager.h"
+
+// Not every game's Actor has OldAnimRate (HP2 doesn't)
+static void SetOldAnimRate(UActor* actor, float rate)
+{
+	if (PropOffsets_Actor.OldAnimRate.DataOffset != ~(size_t)0)
+		actor->OldAnimRate() = rate;
+}
 
 bool UActor::HasAnim(const NameString& sequence)
 {
-	return Mesh() && Mesh()->GetSequence(sequence);
+	// GetSequence falls back to the first sequence, so check the name (HP2 scripts probe for anims with HasAnim)
+	MeshAnimSeq* seq = AnimMesh() ? AnimMesh()->GetSequence(sequence) : nullptr;
+	return seq && seq->Name == sequence;
 }
 
 bool UActor::IsAnimating()
@@ -19,7 +30,12 @@ bool UActor::IsAnimating()
 
 bool UActor::IsAnimating_HP(std::optional<NameString> RootBone)
 {
-	LogUnimplemented("Actor.IsAnimating_HP");
+	USkeletalMesh* mesh = UObject::TryCast<USkeletalMesh>(AnimMesh());
+	if (RootBone && !RootBone->IsNone() && mesh && mesh->FindBone(*RootBone) >= 0)
+	{
+		UActor* channel = GetBoneAnimChannel(*RootBone, false);
+		return channel && channel->IsAnimating() && !channel->bAnimFinished();
+	}
 	return IsAnimating();
 }
 
@@ -37,15 +53,18 @@ void UActor::FinishAnim()
 
 void UActor::FinishAnim_HP(std::optional<NameString> RootBone)
 {
-	LogUnimplemented("Actor.FinishAnim_HP");
+	// Waiting on a bone channel's animation isn't supported; it plays on its own actor
+	USkeletalMesh* mesh = UObject::TryCast<USkeletalMesh>(AnimMesh());
+	if (RootBone && !RootBone->IsNone() && mesh && mesh->FindBone(*RootBone) >= 0)
+		return;
 	FinishAnim();
 }
 
 NameString UActor::GetAnimGroup(const NameString& sequence)
 {
-	if (Mesh())
+	if (AnimMesh())
 	{
-		MeshAnimSeq* seq = Mesh()->GetSequence(sequence);
+		MeshAnimSeq* seq = AnimMesh()->GetSequence(sequence);
 		if (seq)
 			return seq->Group;
 	}
@@ -70,9 +89,9 @@ NameString UActor::GetAnimGroup(const NameString& sequence)
 
 void UActor::PlayAnim(const NameString& sequence, float rate, float tweenTime)
 {
-	if (Mesh())
+	if (AnimMesh())
 	{
-		MeshAnimSeq* seq = Mesh()->GetSequence(sequence);
+		MeshAnimSeq* seq = AnimMesh()->GetSequence(sequence);
 		if (seq)
 		{
 			SetTweenFromAnimFrame();
@@ -86,7 +105,7 @@ void UActor::PlayAnim(const NameString& sequence, float rate, float tweenTime)
 				AnimRate() = rate * seq->Rate / seq->NumFrames;
 				TweenRate() = tweenTime > 0.0f ? 1.0f / (tweenTime * seq->NumFrames) : 0.0f;
 				bAnimNotify() = !seq->Notifys.empty();
-				OldAnimRate() = AnimRate();
+				SetOldAnimRate(this, AnimRate());
 			}
 			else
 			{
@@ -97,7 +116,7 @@ void UActor::PlayAnim(const NameString& sequence, float rate, float tweenTime)
 				AnimRate() = 0.0f;
 				TweenRate() = tweenTime > 0.0f ? 1.0f / tweenTime : 10.0f;
 				bAnimNotify() = false;
-				OldAnimRate() = 0.0f;
+				SetOldAnimRate(this, 0.0f);
 				AnimMinRate() = 0.0f;
 			}
 
@@ -245,9 +264,9 @@ void UActor::TweenBlendAnim(const NameString& sequenceName, float time, int blen
 
 void UActor::LoopAnim(const NameString& sequence, float rate, float tweenTime, float minRate)
 {
-	if (Mesh())
+	if (AnimMesh())
 	{
-		MeshAnimSeq* seq = Mesh()->GetSequence(sequence);
+		MeshAnimSeq* seq = AnimMesh()->GetSequence(sequence);
 		if (seq)
 		{
 			if (AnimSequence() == sequence && IsAnimating() && bAnimLoop())
@@ -257,7 +276,7 @@ void UActor::LoopAnim(const NameString& sequence, float rate, float tweenTime, f
 					AnimRate() = rate * seq->Rate / seq->NumFrames;
 					AnimMinRate() = minRate * seq->Rate / seq->NumFrames;
 					TweenRate() = tweenTime > 0.0f ? 1.0f / (tweenTime * seq->NumFrames) : 0.0f;
-					OldAnimRate() = AnimRate();
+					SetOldAnimRate(this, AnimRate());
 				}
 			}
 			else
@@ -273,7 +292,7 @@ void UActor::LoopAnim(const NameString& sequence, float rate, float tweenTime, f
 					AnimRate() = rate * seq->Rate / seq->NumFrames;
 					AnimMinRate() = minRate * seq->Rate / seq->NumFrames;
 					TweenRate() = tweenTime > 0.0f ? 1.0f / (tweenTime * seq->NumFrames) : 0.0f;
-					OldAnimRate() = AnimRate();
+					SetOldAnimRate(this, AnimRate());
 				}
 				else
 				{
@@ -284,7 +303,7 @@ void UActor::LoopAnim(const NameString& sequence, float rate, float tweenTime, f
 					AnimRate() = 0.0f;
 					TweenRate() = tweenTime > 0.0f ? 1.0f / tweenTime : 10.0f;
 					bAnimNotify() = false;
-					OldAnimRate() = 0.0f;
+					SetOldAnimRate(this, 0.0f);
 					AnimMinRate() = 0.0f;
 				}
 				bAnimFinished() = false;
@@ -296,9 +315,9 @@ void UActor::LoopAnim(const NameString& sequence, float rate, float tweenTime, f
 
 void UActor::TweenAnim(const NameString& sequence, float tweenTime)
 {
-	if (Mesh())
+	if (AnimMesh())
 	{
-		MeshAnimSeq* seq = Mesh()->GetSequence(sequence);
+		MeshAnimSeq* seq = AnimMesh()->GetSequence(sequence);
 		if (seq)
 		{
 			SetTweenFromAnimFrame();
@@ -309,7 +328,7 @@ void UActor::TweenAnim(const NameString& sequence, float tweenTime)
 			AnimRate() = 0.0f;
 			AnimMinRate() = 0.0f;
 			TweenRate() = tweenTime > 0.0f ? 1.0f / (tweenTime * seq->NumFrames) : 0.0f;
-			OldAnimRate() = AnimRate();
+			SetOldAnimRate(this, AnimRate());
 			bAnimNotify() = false;
 			bAnimFinished() = false;
 			bAnimLoop() = false;
@@ -317,18 +336,106 @@ void UActor::TweenAnim(const NameString& sequence, float tweenTime)
 	}
 }
 
+// HP2 animation channels:
+//
+// An anim channel is an AnimChannel actor owned by the animated actor. It plays sequences of its owner's mesh on one
+// bone (AnimBone - 1) and that bone's children. A channel's animation shows over the owner's until the owner plays
+// with AT_Replace again; AT_Combine leaves the channels alone. Harry's upper body channel sets harry.HarryAnimType to
+// AT_Combine while it is busy, so his movement anims don't cancel it. PlayAnim/LoopAnim with a RootBone play on a
+// transient channel for that bone (cutscene "bone=" anims).
+
+uint64_t UActor::NextAnimPlayStamp = 0;
+
 void UActor::PlayAnim_HP(const NameString& Sequence, std::optional<float> Rate, std::optional<float> TweenTime, std::optional<EAnimType> Type, std::optional<NameString> RootBone)
 {
-	// Type and RootBone select an animation channel / bone subset, which isn't implemented yet.
-	// Play the sequence on the whole actor so script state (AnimSequence, AnimEnd, FinishAnim) still works.
-	LogUnimplemented("Actor.PlayAnim_HP Type/RootBone");
-	PlayAnim(Sequence, Rate ? *Rate : 1.0f, TweenTime ? *TweenTime : 0.0f);
+	float rate = Rate ? *Rate : 1.0f;
+	float tweenTime = TweenTime ? *TweenTime : 0.0f;
+	UActor* channel = (RootBone && !RootBone->IsNone()) ? GetBoneAnimChannel(*RootBone, true) : nullptr;
+	UActor* target = channel ? channel : this;
+	if (!target->HasAnim(Sequence))
+		return;
+
+	target->PlayAnim(Sequence, rate, tweenTime);
+	if (channel || IsAnimChannel() || !Type || *Type == EAnimType::AT_Replace)
+		target->AnimPlayStamp = ++NextAnimPlayStamp;
 }
 
 void UActor::LoopAnim_HP(const NameString& Sequence, std::optional<float> Rate, std::optional<float> TweenTime, std::optional<float> MinRate, std::optional<EAnimType> Type, std::optional<NameString> RootBone)
 {
-	LogUnimplemented("Actor.LoopAnim_HP Type/RootBone");
-	LoopAnim(Sequence, Rate ? *Rate : 1.0f, TweenTime ? *TweenTime : 0.0f, MinRate ? *MinRate : 0.0f);
+	float rate = Rate ? *Rate : 1.0f;
+	float tweenTime = TweenTime ? *TweenTime : 0.0f;
+	UActor* channel = (RootBone && !RootBone->IsNone()) ? GetBoneAnimChannel(*RootBone, true) : nullptr;
+	UActor* target = channel ? channel : this;
+	if (!target->HasAnim(Sequence))
+		return;
+
+	target->LoopAnim(Sequence, rate, tweenTime, MinRate ? *MinRate : 0.0f);
+	if (channel || IsAnimChannel() || !Type || *Type == EAnimType::AT_Replace)
+		target->AnimPlayStamp = ++NextAnimPlayStamp;
+}
+
+bool UActor::IsAnimChannel()
+{
+	return Owner() && IsA("AnimChannel");
+}
+
+UMesh* UActor::AnimMesh()
+{
+	if (!Mesh() && engine->LaunchInfo.IsHarryPotter2() && IsAnimChannel())
+		return Owner()->Mesh();
+	return Mesh();
+}
+
+int UActor::GetAnimBone()
+{
+	static PropertyDataOffset offset = GetPropertyDataOffset("AnimBone");
+	return offset.DataOffset != ~(size_t)0 ? Value<uint8_t>(offset) : 0;
+}
+
+void UActor::SetAnimBone(int value)
+{
+	static PropertyDataOffset offset = GetPropertyDataOffset("AnimBone");
+	if (offset.DataOffset != ~(size_t)0)
+		Value<uint8_t>(offset) = (uint8_t)clamp(value, 0, 255);
+}
+
+bool UActor::IsAnimTransient()
+{
+	static PropertyDataOffset offset = GetPropertyDataOffset("bAnimTransient");
+	return offset.DataOffset != ~(size_t)0 && BoolValue(offset);
+}
+
+bool UActor::IsAnimNotReplaceable()
+{
+	static PropertyDataOffset offset = GetPropertyDataOffset("bAnimNotReplaceable");
+	return offset.DataOffset != ~(size_t)0 && BoolValue(offset);
+}
+
+UActor* UActor::FindAnimChannel(int bone)
+{
+	for (UActor* child : ChildActors)
+	{
+		if (child && child->IsAnimChannel() && child->IsAnimTransient() && child->GetAnimBone() == bone + 1)
+			return child;
+	}
+	return nullptr;
+}
+
+UActor* UActor::GetBoneAnimChannel(const NameString& RootBone, bool create)
+{
+	USkeletalMesh* mesh = UObject::TryCast<USkeletalMesh>(AnimMesh());
+	int bone = mesh ? mesh->FindBone(RootBone) : -1;
+	if (bone < 0)
+		return nullptr; // Not a bone (HP2 also passes 'Move' here for the climb anims)
+
+	UActor* channel = FindAnimChannel(bone);
+	if (!channel && create)
+	{
+		UClass* channelClass = engine->packages->FindClass("Engine.AnimChannel");
+		if (channelClass)
+			channel = CreateAnimChannel(channelClass, EAnimType::AT_Combine, RootBone, true);
+	}
+	return channel;
 }
 
 void UActor::TickAnimation(float elapsed)
@@ -354,9 +461,9 @@ void UActor::TickAnimation(float elapsed)
 			float toAnimTime = fromAnimTime + animRate * elapsed;
 
 			// Stop at the next notify event, if any
-			if (Mesh() && bAnimNotify())
+			if (AnimMesh() && bAnimNotify())
 			{
-				MeshAnimSeq* seq = Mesh()->GetSequence(AnimSequence());
+				MeshAnimSeq* seq = AnimMesh()->GetSequence(AnimSequence());
 				if (seq)
 				{
 					bool foundEvent = false;
@@ -536,9 +643,9 @@ void UActor::TickBlendAnimation(float elapsed)
 
 void UActor::SetTweenFromAnimFrame()
 {
-	if (Mesh())
+	if (AnimMesh())
 	{
-		MeshAnimSeq* seq = Mesh()->GetSequence(AnimSequence());
+		MeshAnimSeq* seq = AnimMesh()->GetSequence(AnimSequence());
 		if (seq)
 		{
 			float animFrame = std::max(AnimFrame(), 0.0f) * seq->NumFrames;
@@ -546,9 +653,11 @@ void UActor::SetTweenFromAnimFrame()
 			int frame1 = frame0 + 1;
 			frame0 = frame0 % seq->NumFrames;
 			frame1 = frame1 % seq->NumFrames;
-			TweenFromAnimFrame.V0 = (seq->StartFrame + frame0) * Mesh()->FrameVerts;
-			TweenFromAnimFrame.V1 = (seq->StartFrame + frame1) * Mesh()->FrameVerts;
+			TweenFromAnimFrame.V0 = (seq->StartFrame + frame0) * AnimMesh()->FrameVerts;
+			TweenFromAnimFrame.V1 = (seq->StartFrame + frame1) * AnimMesh()->FrameVerts;
 			TweenFromAnimFrame.T = animFrame - (float)frame0;
+			TweenFromAnimFrame.Sequence = seq->Name;
+			TweenFromAnimFrame.Frame = std::max(AnimFrame(), 0.0f);
 		}
 		else // For safety. Should never happen.
 		{
@@ -595,30 +704,94 @@ void UActor::SetTweenFromBlendAnimFrame(int slot)
 	}
 }
 
-UActor* UActor::CreateAnimChannel(UClass* NewClass, EAnimType Type, const NameString& RootBone, bool bTransient)
+UActor* UActor::CreateAnimChannel(UClass* NewClass, EAnimType Type, const NameString& RootBone, bool bTransient, bool bNotReplaceable)
 {
 	// The channel's initial state uses Owner right away (e.g. HP2's cHarryAnimChannel calls Owner.PlayIdle())
-	auto animChannel = Spawn(NewClass, this, {}, {}, {});
-	LogUnimplemented("Actor.CreateAnimChannel");
+	UActor* animChannel = Spawn(NewClass, this, {}, {}, {});
+	if (animChannel)
+	{
+		animChannel->SetAnimBone(BoneNumber(RootBone) + 1);
+		animChannel->SetPropertyFromString("bAnimTransient", bTransient ? "True" : "False");
+		animChannel->SetPropertyFromString("bAnimNotReplaceable", bNotReplaceable ? "True" : "False");
+	}
 	return animChannel;
 }
 
 int UActor::BoneNumber(const NameString& Bone)
 {
-	LogUnimplemented("Actor.BoneNumber");
-	return 0;
+	USkeletalMesh* mesh = UObject::TryCast<USkeletalMesh>(AnimMesh());
+	return mesh ? mesh->FindBone(Bone) : -1;
 }
 
 NameString UActor::BoneName(int Bone)
 {
-	LogUnimplemented("Actor.BoneName");
+	USkeletalMesh* mesh = UObject::TryCast<USkeletalMesh>(AnimMesh());
+	if (mesh && Bone >= 0 && Bone < (int)mesh->RefSkeleton.size())
+		return mesh->RefSkeleton[Bone].Name;
 	return {};
+}
+
+bool UActor::GetBoneToWorld(int bone, mat4& boneToWorld)
+{
+	USkeletalMesh* mesh = UObject::TryCast<USkeletalMesh>(Mesh());
+	if (!mesh || bone < 0 || bone >= (int)mesh->RefSkeleton.size())
+		return false;
+
+	Array<mat4> boneToMesh;
+	mesh->GetBoneMatrices(this, boneToMesh);
+	boneToWorld = USkeletalMesh::GetMeshToWorld(this, mesh) * boneToMesh[bone];
+	return true;
 }
 
 vec3 UActor::BonePos(const NameString& Bone)
 {
-	LogUnimplemented("Actor.BonePos");
-	return vec3(0.0f);
+	mat4 boneToWorld;
+	if (!GetBoneToWorld(BoneNumber(Bone), boneToWorld))
+		return Location();
+	return (boneToWorld * vec4(0.0f, 0.0f, 0.0f, 1.0f)).xyz();
+}
+
+static Rotator RotatorFromAxes(vec3 x, vec3 y, vec3 z)
+{
+	// Yaw and pitch come from the X axis, roll from where the Y and Z axes ended up. The signs are picked by
+	// round-tripping through Coords::Rotation so this matches the engine's own rotator convention.
+	x = normalize(x);
+	y = normalize(y);
+	z = normalize(z);
+	const float toUnreal = 32768.0f / 3.14159265359f;
+	int yaw = (int)std::round(std::atan2(x.y, x.x) * toUnreal);
+	int pitch = (int)std::round(std::atan2(x.z, std::sqrt(x.x * x.x + x.y * x.y)) * toUnreal);
+
+	Rotator best;
+	float bestError = 1e30f;
+	for (int pitchSign : { 1, -1 })
+	{
+		Rotator r(pitch * pitchSign, yaw, 0);
+		mat4 m = Coords::Rotation(r).ToMatrix();
+		vec3 ry(m[4], m[5], m[6]);
+		vec3 rz(m[8], m[9], m[10]);
+		float roll = std::atan2(dot(z, ry), dot(y, ry));
+		for (int rollSign : { 1, -1 })
+		{
+			Rotator c(r.Pitch, r.Yaw, (int)std::round(roll * rollSign * toUnreal));
+			mat4 cm = Coords::Rotation(c).ToMatrix();
+			float error = length(vec3(cm[0], cm[1], cm[2]) - x) + length(vec3(cm[4], cm[5], cm[6]) - y) + length(vec3(cm[8], cm[9], cm[10]) - z);
+			if (error < bestError)
+			{
+				bestError = error;
+				best = c;
+			}
+		}
+	}
+	return best;
+}
+
+Rotator UActor::BoneRot(const NameString& Bone)
+{
+	mat4 boneToWorld;
+	if (!GetBoneToWorld(BoneNumber(Bone), boneToWorld))
+		return Rotation();
+	return RotatorFromAxes(vec3(boneToWorld[0], boneToWorld[1], boneToWorld[2]), vec3(boneToWorld[4], boneToWorld[5], boneToWorld[6]), vec3(boneToWorld[8], boneToWorld[9], boneToWorld[10]));
 }
 
 UTexture* UActor::GetMultiskin(int index)

@@ -7,8 +7,14 @@ void UAnimation::Load(ObjectStream* stream)
 {
 	UObject::Load(stream);
 
-	if (engine->LaunchInfo.IsHarryPotter1() || engine->LaunchInfo.IsHarryPotter2())
-		return; // To do: format changed. Figure out how. Maybe the arrays became skippable?
+	if (engine->LaunchInfo.IsHarryPotter2())
+	{
+		LoadHarryPotter2(stream);
+		return;
+	}
+
+	if (engine->LaunchInfo.IsHarryPotter1())
+		return; // To do: probably the same compressed layout as HP2, but unverified
 
 	int NumRefBones = stream->ReadIndex();
 	for (int i = 0; i < NumRefBones; i++)
@@ -98,6 +104,131 @@ void UAnimation::Load(ObjectStream* stream)
 
 		Moves.push_back(move);
 	}
+}
+
+void UAnimation::LoadHarryPotter2(ObjectStream* stream)
+{
+	// HP2 keeps the UT move layout, but the tracks only hold key counts plus two scales. The keys of all tracks are
+	// pooled after the sequences in compressed form: quaternions as int16 xyz / (1 + w), positions as int16 * scale,
+	// and key times as byte deltas in units of the track's time scale. There is no root track.
+	struct PackedTrack
+	{
+		int NumQuat, NumPos, NumTime;
+		float PosScale, TimeUnit;
+	};
+	Array<PackedTrack> packed;
+
+	int NumRefBones = stream->ReadIndex();
+	for (int i = 0; i < NumRefBones; i++)
+	{
+		RefBone refbone;
+		refbone.Name = stream->ReadName();
+		refbone.Flags = stream->ReadUInt32();
+		refbone.ParentIndex = stream->ReadUInt32();
+		RefBones.push_back(refbone);
+	}
+
+	int NumMoves = stream->ReadIndex();
+	for (int i = 0; i < NumMoves; i++)
+	{
+		AnimMove move;
+		move.RootSpeed3D.x = stream->ReadFloat();
+		move.RootSpeed3D.y = stream->ReadFloat();
+		move.RootSpeed3D.z = stream->ReadFloat();
+		move.TrackTime = stream->ReadFloat();
+		move.StartBone = stream->ReadUInt32();
+		move.Flags = stream->ReadUInt32();
+
+		int NumBoneIndices = stream->ReadIndex();
+		for (int j = 0; j < NumBoneIndices; j++)
+			move.BoneIndices.push_back(stream->ReadUInt32());
+
+		int NumAnimTracks = stream->ReadIndex();
+		for (int j = 0; j < NumAnimTracks; j++)
+		{
+			AnimTrack track;
+			track.Flags = stream->ReadUInt32();
+			PackedTrack p;
+			p.NumQuat = stream->ReadIndex();
+			p.NumPos = stream->ReadIndex();
+			p.NumTime = stream->ReadIndex();
+			p.PosScale = stream->ReadFloat();
+			p.TimeUnit = stream->ReadFloat();
+			packed.push_back(p);
+			move.AnimTracks.push_back(track);
+		}
+		Moves.push_back(std::move(move));
+	}
+
+	int NumAnimSeqs = stream->ReadIndex();
+	for (int i = 0; i < NumAnimSeqs; i++)
+	{
+		MeshAnimSeq seq;
+		seq.Name = stream->ReadName();
+		seq.Group = stream->ReadName();
+		seq.StartFrame = stream->ReadInt32();
+		seq.NumFrames = stream->ReadInt32();
+		int NumNotifys = stream->ReadIndex();
+		for (int j = 0; j < NumNotifys; j++)
+		{
+			MeshAnimNotify notify;
+			notify.Time = stream->ReadFloat();
+			notify.Function = stream->ReadName();
+			seq.Notifys.push_back(notify);
+		}
+		seq.Rate = stream->ReadFloat();
+		std::stable_sort(seq.Notifys.begin(), seq.Notifys.end(), [](auto& a, auto& b) { return a.Time < b.Time; });
+		AnimSeqs.push_back(seq);
+	}
+
+	Array<int16_t> quats(stream->ReadIndex() * 3);
+	stream->ReadBytes(quats.data(), quats.size() * sizeof(int16_t));
+	Array<int16_t> positions(stream->ReadIndex() * 3);
+	stream->ReadBytes(positions.data(), positions.size() * sizeof(int16_t));
+	Array<uint8_t> times(stream->ReadIndex());
+	stream->ReadBytes(times.data(), times.size());
+
+	size_t q = 0, p = 0, t = 0, trackIndex = 0;
+	for (AnimMove& move : Moves)
+	{
+		for (AnimTrack& track : move.AnimTracks)
+		{
+			const PackedTrack& info = packed[trackIndex++];
+			if ((q + info.NumQuat) * 3 > quats.size() || (p + info.NumPos) * 3 > positions.size() || t + info.NumTime > times.size())
+				Exception::Throw("Animation key data out of range in " + Name.ToString());
+
+			for (int k = 0; k < info.NumQuat; k++, q++)
+			{
+				float x = quats[q * 3] * (1.0f / 32767.0f);
+				float y = quats[q * 3 + 1] * (1.0f / 32767.0f);
+				float z = quats[q * 3 + 2] * (1.0f / 32767.0f);
+				float s = x * x + y * y + z * z;
+				float f = 2.0f / (1.0f + s);
+				track.KeyQuat.push_back(quaternion(x * f, y * f, z * f, (1.0f - s) / (1.0f + s)));
+			}
+
+			float posScale = info.PosScale * (1.0f / 32767.0f);
+			for (int k = 0; k < info.NumPos; k++, p++)
+				track.KeyPos.push_back(vec3(positions[p * 3], positions[p * 3 + 1], positions[p * 3 + 2]) * posScale);
+
+			int frame = 0;
+			for (int k = 0; k < info.NumTime; k++, t++)
+			{
+				frame += times[t];
+				track.KeyTime.push_back(frame * info.TimeUnit);
+			}
+		}
+	}
+}
+
+int UAnimation::FindSequence(const NameString& name) const
+{
+	for (size_t i = 0; i < AnimSeqs.size(); i++)
+	{
+		if (AnimSeqs[i].Name == name)
+			return (int)i;
+	}
+	return -1;
 }
 
 void UAnimation::Save(PackageStreamWriter* stream)

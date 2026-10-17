@@ -1,6 +1,10 @@
 #pragma once
 
 #include "ULodMesh.h"
+#include <map>
+
+class UActor;
+class UAnimation;
 
 struct ExtMeshWedge
 {
@@ -36,6 +40,12 @@ struct BoneWeight
 	uint16_t BoneWeight;
 };
 
+struct BonePose
+{
+	quaternion Orientation;
+	vec3 Position;
+};
+
 class USkeletalMesh : public ULodMesh
 {
 public:
@@ -43,6 +53,17 @@ public:
 
 	void Load(ObjectStream* stream) override;
 	void Save(PackageStreamWriter* stream) override;
+
+	int FindBone(const NameString& name) const;
+	UAnimation* GetAnimation(UActor* actor);
+
+	// Bone to mesh space transforms for the actor's current animation state, including tweening and anim channels
+	void GetBoneMatrices(UActor* actor, Array<mat4>& boneToMesh);
+
+	// Reference pose points moved by the bones
+	void SkinPoints(const Array<mat4>& boneToMesh, Array<vec3>& points) const;
+
+	static mat4 GetMeshToWorld(UActor* actor, UMesh* mesh);
 
 	Array<ExtMeshWedge> ExtWedges;
 	Array<vec3> Points;
@@ -62,4 +83,12 @@ public:
 		vec3 YAxis;
 		vec3 ZAxis;
 	} WeaponAdjust;
+
+private:
+	const Array<int>& GetTrackBones(UAnimation* anim);
+	void ApplyAnimation(UActor* source, UAnimation* anim, const Array<bool>& mask, Array<BonePose>& pose);
+	void SampleMove(UAnimation* anim, int moveIndex, float time, bool loop, const Array<bool>& mask, Array<BonePose>& pose);
+	void GetSubtreeMask(int rootBone, Array<bool>& mask) const;
+
+	std::map<UAnimation*, Array<int>> TrackBoneCache; // Animation RefBones index to RefSkeleton index
 };

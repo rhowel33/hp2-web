@@ -479,7 +479,7 @@ public:
 	void LoopAnim_HP(const NameString& Sequence, std::optional<float> Rate, std::optional<float> TweenTime, std::optional<float> MinRate, std::optional<EAnimType> Type, std::optional<NameString> RootBone);
 	BoundingBox GetWorldCollisionBox(bool bVisual);
 	vec3 GetRenderExtent();
-	UActor* CreateAnimChannel(UClass* NewClass, EAnimType Type, const NameString& RootBone, bool bTransient);
+	UActor* CreateAnimChannel(UClass* NewClass, EAnimType Type, const NameString& RootBone, bool bTransient, bool bNotReplaceable = false);
 	int BoneNumber(const NameString& Bone);
 	NameString BoneName(int Bone);
 	vec3 BonePos(const NameString& Bone);
@@ -565,7 +565,23 @@ public:
 		int V0 = 0;
 		int V1 = 0;
 		float T = -1.0f;
+		NameString Sequence; // Skeletal meshes tween from this sequence at Frame
+		float Frame = 0.0f;
 	} TweenFromAnimFrame;
+
+	// HP2 skeletal anim channels
+	uint64_t AnimPlayStamp = 0; // When the actor last replaced its animation (orders anim channels against their owner)
+	static uint64_t NextAnimPlayStamp;
+	bool IsAnimChannel();
+	UMesh* AnimMesh(); // Mesh(), or the owner's mesh for an anim channel
+	int GetAnimBone(); // AnimBone: bone index + 1, 0 for none
+	void SetAnimBone(int value);
+	bool IsAnimTransient();
+	bool IsAnimNotReplaceable();
+	UActor* FindAnimChannel(int bone);
+	UActor* GetBoneAnimChannel(const NameString& RootBone, bool create);
+	Rotator BoneRot(const NameString& Bone);
+	bool GetBoneToWorld(int bone, mat4& boneToWorld);
 
 	// Tweening blend animation state (per slot)
 	struct

@@ -2,6 +2,9 @@
 #include "Precomp.h"
 #include "USkeletalMesh.h"
 #include "Packages/Engine/Resources/Mesh/UAnimation.h"
+#include "Packages/Engine/Actors/UActor.h"
+#include "Math/coords.h"
+#include "Engine.h"
 
 void USkeletalMesh::Load(ObjectStream* stream)
 {
@@ -96,6 +99,221 @@ void USkeletalMesh::Load(ObjectStream* stream)
 	WeaponAdjust.ZAxis.x = stream->ReadFloat();
 	WeaponAdjust.ZAxis.y = stream->ReadFloat();
 	WeaponAdjust.ZAxis.z = stream->ReadFloat();
+
+	// The sequences live in the animation. Copy them so the actor animation code can find them through the mesh.
+	if (DefaultAnimation && AnimSeqs.empty())
+	{
+		DefaultAnimation->LoadNow();
+		AnimSeqs = DefaultAnimation->AnimSeqs;
+	}
+}
+
+int USkeletalMesh::FindBone(const NameString& name) const
+{
+	for (size_t i = 0; i < RefSkeleton.size(); i++)
+	{
+		if (RefSkeleton[i].Name == name)
+			return (int)i;
+	}
+	return -1;
+}
+
+UAnimation* USkeletalMesh::GetAnimation(UActor* actor)
+{
+	UAnimation* anim = actor && actor->HasProperty("SkelAnim") ? actor->SkelAnim() : nullptr;
+	if (!anim)
+		anim = DefaultAnimation;
+	if (anim)
+		anim->LoadNow();
+	return anim;
+}
+
+const Array<int>& USkeletalMesh::GetTrackBones(UAnimation* anim)
+{
+	auto it = TrackBoneCache.find(anim);
+	if (it != TrackBoneCache.end())
+		return it->second;
+
+	Array<int>& bones = TrackBoneCache[anim];
+	for (const RefBone& bone : anim->RefBones)
+		bones.push_back(FindBone(bone.Name));
+	return bones;
+}
+
+void USkeletalMesh::GetSubtreeMask(int rootBone, Array<bool>& mask) const
+{
+	mask.resize(RefSkeleton.size());
+	for (size_t i = 0; i < RefSkeleton.size(); i++)
+	{
+		int bone = (int)i;
+		for (int depth = 0; depth < 256 && bone != rootBone; depth++)
+		{
+			int parent = (int)RefSkeleton[bone].ParentIndex;
+			if (parent == bone || parent < 0 || parent >= (int)RefSkeleton.size())
+				break;
+			bone = parent;
+		}
+		mask[i] = (bone == rootBone);
+	}
+}
+
+void USkeletalMesh::SampleMove(UAnimation* anim, int moveIndex, float time, bool loop, const Array<bool>& mask, Array<BonePose>& pose)
+{
+	const AnimMove& move = anim->Moves[moveIndex];
+	const Array<int>& trackBones = GetTrackBones(anim);
+
+	for (size_t i = 0; i < move.AnimTracks.size() && i < move.BoneIndices.size(); i++)
+	{
+		uint32_t animBone = move.BoneIndices[i];
+		int bone = animBone < trackBones.size() ? trackBones[animBone] : -1;
+		if (bone < 0 || !mask[bone])
+			continue;
+
+		const AnimTrack& track = move.AnimTracks[i];
+		size_t numKeys = track.KeyTime.size();
+		if (numKeys == 0 || track.KeyQuat.size() != numKeys)
+			continue;
+
+		// Find the keys around the time. Past the last key a looping animation blends back into its first key.
+		size_t key0 = std::upper_bound(track.KeyTime.begin(), track.KeyTime.end(), time) - track.KeyTime.begin();
+		key0 = key0 > 0 ? key0 - 1 : 0;
+		size_t key1 = key0 + 1;
+		float t = 0.0f;
+		if (key1 < numKeys)
+		{
+			float span = track.KeyTime[key1] - track.KeyTime[key0];
+			t = span > 0.0f ? clamp((time - track.KeyTime[key0]) / span, 0.0f, 1.0f) : 0.0f;
+		}
+		else
+		{
+			key1 = loop ? 0 : key0;
+			float span = move.TrackTime - track.KeyTime[key0];
+			t = (loop && span > 0.0f) ? clamp((time - track.KeyTime[key0]) / span, 0.0f, 1.0f) : 0.0f;
+		}
+
+		pose[bone].Orientation = t > 0.0f ? normalize(slerp(track.KeyQuat[key0], track.KeyQuat[key1], t)) : track.KeyQuat[key0];
+		if (track.KeyPos.size() == numKeys)
+			pose[bone].Position = mix(track.KeyPos[key0], track.KeyPos[key1], t);
+		else if (!track.KeyPos.empty())
+			pose[bone].Position = track.KeyPos[0];
+	}
+}
+
+void USkeletalMesh::ApplyAnimation(UActor* source, UAnimation* anim, const Array<bool>& mask, Array<BonePose>& pose)
+{
+	if (anim->AnimSeqs.empty() || anim->Moves.size() < anim->AnimSeqs.size())
+		return;
+
+	int seqIndex = anim->FindSequence(source->AnimSequence());
+	if (seqIndex < 0)
+		seqIndex = 0; // Same fallback as the vertex mesh path
+	const MeshAnimSeq& seq = anim->AnimSeqs[seqIndex];
+	const AnimMove& move = anim->Moves[seqIndex];
+
+	float animFrame = source->AnimFrame();
+	if (animFrame >= 0.0f)
+	{
+		SampleMove(anim, seqIndex, animFrame * move.TrackTime, source->bAnimLoop(), mask, pose);
+	}
+	else // Tween from the old animation into the first frame of this one
+	{
+		float t = clamp(animFrame * std::max(seq.NumFrames, 1) + 1.0f, 0.0f, 1.0f);
+		Array<BonePose> from = pose;
+		int fromIndex = anim->FindSequence(source->TweenFromAnimFrame.Sequence);
+		if (fromIndex >= 0)
+			SampleMove(anim, fromIndex, source->TweenFromAnimFrame.Frame * anim->Moves[fromIndex].TrackTime, false, mask, from);
+		SampleMove(anim, seqIndex, 0.0f, false, mask, pose);
+		for (size_t i = 0; i < pose.size(); i++)
+		{
+			if (mask[i])
+			{
+				pose[i].Orientation = normalize(slerp(from[i].Orientation, pose[i].Orientation, t));
+				pose[i].Position = mix(from[i].Position, pose[i].Position, t);
+			}
+		}
+	}
+}
+
+void USkeletalMesh::GetBoneMatrices(UActor* actor, Array<mat4>& boneToMesh)
+{
+	size_t numBones = RefSkeleton.size();
+	Array<BonePose> pose(numBones);
+	for (size_t i = 0; i < numBones; i++)
+	{
+		pose[i].Orientation = RefSkeleton[i].Orientation;
+		pose[i].Position = RefSkeleton[i].Position;
+	}
+
+	UAnimation* anim = GetAnimation(actor);
+	if (anim && actor)
+	{
+		UActor* source = actor;
+		if (actor->bAnimByOwner() && actor->Owner())
+			source = actor->Owner();
+
+		Array<bool> mask(numBones, true);
+		ApplyAnimation(source, anim, mask, pose);
+
+		// HP2 anim channels: AnimChannel actors owned by the actor play on a bone and its children. They override
+		// the actor's own animation until the actor plays something new with AT_Replace (unless not replaceable).
+		Array<UActor*> channels;
+		for (UActor* child : source->ChildActors)
+		{
+			if (child && child->IsAnimChannel() && child->GetAnimBone() > 0 &&
+				(child->AnimPlayStamp > source->AnimPlayStamp || child->IsAnimNotReplaceable()) &&
+				!(child->IsAnimTransient() && child->bAnimFinished()) &&
+				!child->AnimSequence().IsNone())
+			{
+				channels.push_back(child);
+			}
+		}
+		std::sort(channels.begin(), channels.end(), [](UActor* a, UActor* b) { return a->AnimPlayStamp < b->AnimPlayStamp; });
+		for (UActor* channel : channels)
+		{
+			int rootBone = channel->GetAnimBone() - 1;
+			if (rootBone >= (int)numBones)
+				continue;
+			GetSubtreeMask(rootBone, mask);
+			ApplyAnimation(channel, anim, mask, pose);
+		}
+	}
+
+	// Bone orientations are stored inverted (conjugated), as in the UT skeletal formats
+	boneToMesh.resize(numBones);
+	for (size_t i = 0; i < numBones; i++)
+	{
+		const quaternion& q = pose[i].Orientation;
+		mat4 local = mat4::translate(pose[i].Position) * mat4::quaternion(-q.x, -q.y, -q.z, q.w);
+		size_t parent = RefSkeleton[i].ParentIndex;
+		if (parent < i)
+			boneToMesh[i] = boneToMesh[parent] * local;
+		else
+			boneToMesh[i] = local;
+	}
+}
+
+void USkeletalMesh::SkinPoints(const Array<mat4>& boneToMesh, Array<vec3>& points) const
+{
+	points.clear();
+	points.resize(Points.size(), vec3(0.0f));
+	for (size_t bone = 0; bone < BoneWeightIndices.size() && bone < boneToMesh.size(); bone++)
+	{
+		const BoneWeightIndex& index = BoneWeightIndices[bone];
+		const mat4& m = boneToMesh[bone];
+		size_t end = (size_t)index.WeightIndex + index.Number;
+		for (size_t i = index.WeightIndex; i < end && i < BoneWeights.size() && i < LocalPoints.size(); i++)
+		{
+			const BoneWeight& weight = BoneWeights[i];
+			if (weight.PointIndex < points.size())
+				points[weight.PointIndex] += (m * vec4(LocalPoints[i], 1.0f)).xyz() * (weight.BoneWeight * (1.0f / 65535.0f));
+		}
+	}
+}
+
+mat4 USkeletalMesh::GetMeshToWorld(UActor* actor, UMesh* mesh)
+{
+	mat4 objectToWorld = mat4::translate(actor->Location() + actor->PrePivot()) * Coords::Rotation(actor->Rotation()).ToMatrix() * mat4::scale(actor->DrawScale());
+	return objectToWorld * mesh->meshToObject;
 }
 
 void USkeletalMesh::Save(PackageStreamWriter* stream)

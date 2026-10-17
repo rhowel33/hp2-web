@@ -558,7 +558,153 @@ bool VisibleMesh::DrawLodMeshFace(VisibleFrame* frame, UActor* actor, UActor* li
 
 bool VisibleMesh::DrawSkeletalMesh(VisibleFrame* frame, UActor* actor, UActor* lightLocationActor, USkeletalMesh* mesh, const mat4& ObjectToWorld, const mat3& ObjectNormalToWorld, bool translucentPass)
 {
-	return DrawLodMesh(frame, actor, lightLocationActor, mesh, ObjectToWorld, ObjectNormalToWorld, translucentPass);
+	if (mesh->RefSkeleton.empty() || mesh->Points.empty())
+		return DrawLodMesh(frame, actor, lightLocationActor, mesh, ObjectToWorld, ObjectNormalToWorld, translucentPass);
+
+	mesh->GetBoneMatrices(actor, boneToMesh);
+	mesh->SkinPoints(boneToMesh, skinnedPoints);
+
+	// Smoothed normals for the skinned points
+	skinnedNormals.clear();
+	skinnedNormals.resize(skinnedPoints.size(), vec3(0.0f));
+	for (const MeshFace& face : mesh->Faces)
+	{
+		size_t v[3];
+		bool valid = true;
+		for (int i = 0; i < 3; i++)
+		{
+			v[i] = face.Indices[i] < mesh->Wedges.size() ? mesh->Wedges[face.Indices[i]].Vertex : skinnedPoints.size();
+			valid = valid && v[i] < skinnedPoints.size();
+		}
+		if (!valid)
+			continue;
+		vec3 n = cross(skinnedPoints[v[1]] - skinnedPoints[v[0]], skinnedPoints[v[2]] - skinnedPoints[v[0]]);
+		skinnedNormals[v[0]] += n;
+		skinnedNormals[v[1]] += n;
+		skinnedNormals[v[2]] += n;
+	}
+	for (vec3& n : skinnedNormals)
+	{
+		float len = length(n);
+		n = len > 0.0f ? n / len : vec3(0.0f, 0.0f, 1.0f);
+	}
+
+	SetupLodMeshTextures(actor, mesh);
+	return DrawSkinnedFaces(frame, actor, lightLocationActor, mesh, skinnedPoints, skinnedNormals, ObjectToWorld, ObjectNormalToWorld, translucentPass);
+}
+
+bool VisibleMesh::DrawSkinnedFaces(VisibleFrame* frame, UActor* actor, UActor* lightLocationActor, ULodMesh* mesh, const Array<vec3>& points, const Array<vec3>& pointNormals, const mat4& ObjectToWorld, const mat3& ObjectNormalToWorld, bool translucentPass)
+{
+	// Same as DrawLodMeshFace, except the wedges index already posed points instead of vertex animation frames
+	auto lightsys = &engine->Level->Light;
+	float fatness = actor->Fatness() / 16.0f - 8.0f;
+
+	uint32_t polyFlags = 0;
+	switch (actor->Style())
+	{
+	default: break;
+	case STY_None: break;
+	case STY_AlphaBlend: break;
+	case STY_Masked: polyFlags |= PF_Masked; break;
+	case STY_Translucent: polyFlags |= PF_Translucent; break;
+	case STY_Modulated: polyFlags |= PF_Modulated; break;
+	}
+	if (actor->bNoSmooth()) polyFlags |= PF_NoSmooth;
+	if (actor->bSelected()) polyFlags |= PF_Selected;
+	if (actor->bMeshEnviroMap()) polyFlags |= PF_Environment;
+	if (actor->bMeshCurvy()) polyFlags |= PF_Flat;
+	if (actor->bUnlit() || actor->Region().ZoneNumber == 0) polyFlags |= PF_Unlit;
+
+	UZoneInfo* zoneActor = engine->GetZoneActor(actor->Region().ZoneNumber);
+
+	VertexLight vertexLight;
+	lightsys->InitVertexLight(vertexLight, lightLocationActor, zoneActor);
+
+	bool needTranslucentPass = false;
+
+	GouraudVertex vertices[3];
+	for (const MeshFace& face : mesh->Faces)
+	{
+		if (face.MaterialIndex >= mesh->Materials.size())
+			continue;
+
+		const MeshMaterial& material = mesh->Materials[face.MaterialIndex];
+
+		if (material.PolyFlags & PF_Invisible)
+			continue;
+
+		uint32_t renderflags = material.PolyFlags | polyFlags;
+		UTexture* tex = (renderflags & PF_Environment) ? engine->render->Mesh.envmap : (material.TextureIndex >= 0 && material.TextureIndex < (int)engine->render->Mesh.textures.size() ? engine->render->Mesh.textures[material.TextureIndex] : nullptr);
+		if (!tex)
+			continue;
+
+		bool isTranslucent = (renderflags & (PF_Translucent | PF_Modulated | PF_Highlighted)) != 0;
+		if (isTranslucent && !translucentPass)
+		{
+			needTranslucentPass = true;
+			continue;
+		}
+		else if (!isTranslucent && translucentPass)
+		{
+			continue;
+		}
+
+		engine->render->UpdateTexture(tex);
+
+		TextureInfo texinfo;
+		engine->render->UpdateTextureInfo(texinfo, tex);
+
+		float uscale = (texinfo.Texture ? texinfo.Texture->UsedMipmaps.front().Width : 256) * (1.0f / 255.0f);
+		float vscale = (texinfo.Texture ? texinfo.Texture->UsedMipmaps.front().Height : 256) * (1.0f / 255.0f);
+
+		vec3 normals[3];
+		bool valid = true;
+		for (int i = 0; i < 3 && valid; i++)
+		{
+			if (face.Indices[i] >= mesh->Wedges.size())
+			{
+				valid = false;
+				break;
+			}
+			const MeshWedge& wedge = mesh->Wedges[face.Indices[i]];
+			if (wedge.Vertex >= points.size())
+			{
+				valid = false;
+				break;
+			}
+
+			const vec3& n = pointNormals[wedge.Vertex];
+			vec3 vertex = points[wedge.Vertex] + n * fatness;
+			vertices[i].Point = (ObjectToWorld * vec4(vertex, 1.0f)).xyz();
+			vertices[i].UV = { wedge.U * uscale, wedge.V * vscale };
+			normals[i] = normalize(ObjectNormalToWorld * n);
+		}
+		if (!valid)
+			continue;
+
+		if (renderflags & PF_Environment)
+		{
+			mat3 rotmat = mat3(frame->Frame.WorldToView * frame->Frame.ObjectToWorld);
+			for (int i = 0; i < 3; i++)
+			{
+				vec3 v = normalize(vertices[i].Point);
+				vec3 p = rotmat * reflect(v, normals[i]);
+				vertices[i].UV = { (p.x + 1.0f) * 128.0f * uscale, (p.y + 1.0f) * 128.0f * vscale };
+			}
+		}
+
+		for (int i = 0; i < 3; i++)
+		{
+			vertices[i].Light = vertexLight.GetVertexLight(vertices[i].Point, normals[i], !!(renderflags & PF_Unlit), !!(renderflags & PF_TwoSided));
+			vertices[i].Fog = vertexLight.GetVertexFog(vertices[i].Point);
+		}
+
+		renderflags |= PF_RenderFog;
+
+		frame->Device->DrawGouraudPolygon(&frame->Frame, texinfo, vertices, 3, renderflags);
+	}
+
+	return needTranslucentPass;
 }
 
 bool VisibleMesh::DrawMeshDX(VisibleFrame* frame, UActor* actor, UActor* lightLocationActor, UMesh* mesh, const mat4& ObjectToWorld, const mat3& ObjectNormalToWorld, bool translucentPass)

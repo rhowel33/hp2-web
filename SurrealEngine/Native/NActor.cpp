@@ -1,6 +1,7 @@
 
 #include "Precomp.h"
 #include "NActor.h"
+#include "Packages/Engine/Resources/Mesh/UAnimation.h"
 #include "VM/NativeFunc.h"
 #include "VM/ScriptCall.h"
 #include "VM/Frame.h"
@@ -495,7 +496,9 @@ void NActor::LastRendered(UObject *Self, float &ReturnValue)
 
 void NActor::LinkSkelAnim(UObject* Self, UObject* Anim)
 {
-	LogUnimplemented("Actor.LinkSkelAnim");
+	UActor* SelfActor = UObject::Cast<UActor>(Self);
+	if (SelfActor->HasProperty("SkelAnim"))
+		SelfActor->SkelAnim() = UObject::TryCast<UAnimation>(Anim);
 }
 
 void NActor::LoopAnim(UObject* Self, const NameString& Sequence, std::optional<float> Rate, std::optional<float> TweenTime, std::optional<float> MinRate)
@@ -1160,13 +1163,13 @@ void NActor::StopSound_HP2(UObject* Self, std::optional<UObject*> Sound, std::op
 
 void NActor::CreateAnimChannel_HP2(UObject* Self, UObject* NewClass, uint8_t Type, const NameString& RootBone, std::optional<bool> bTransient, std::optional<bool> bNotReplaceable, UObject*& ReturnValue)
 {
-	CreateAnimChannel(Self, NewClass, Type, RootBone, bTransient, ReturnValue);
+	UActor* SelfActor = UObject::Cast<UActor>(Self);
+	ReturnValue = SelfActor->CreateAnimChannel(UObject::Cast<UClass>(NewClass), (EAnimType)Type, RootBone, bTransient.value_or(false), bNotReplaceable.value_or(false));
 }
 
 void NActor::BoneRot(UObject* Self, const NameString& Bone, Rotator& ReturnValue)
 {
-	LogUnimplemented("Actor.BoneRot");
-	ReturnValue = Rotator(0, 0, 0);
+	ReturnValue = UObject::Cast<UActor>(Self)->BoneRot(Bone);
 }
 
 void NActor::IsSoftwareRendering(UObject* Self, BitfieldBool& ReturnValue)

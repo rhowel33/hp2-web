@@ -2,6 +2,7 @@
 
 #include "Packages/Core/UObject.h"
 #include "Math/quaternion.h"
+#include "UMesh.h"
 
 struct RefBone
 {
@@ -39,4 +40,10 @@ public:
 
 	Array<RefBone> RefBones;
 	Array<AnimMove> Moves;
+	Array<MeshAnimSeq> AnimSeqs; // Moves[i] belongs to AnimSeqs[i]
+
+	int FindSequence(const NameString& name) const;
+
+private:
+	void LoadHarryPotter2(ObjectStream* stream);
 };
