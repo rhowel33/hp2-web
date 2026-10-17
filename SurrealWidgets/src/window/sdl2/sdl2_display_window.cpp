@@ -4,6 +4,7 @@
 #include <string>
 #include <SDL2/SDL_vulkan.h>
 #ifdef __EMSCRIPTEN__
+#include <emscripten.h>
 #include <emscripten/html5.h>
 
 // In the browser the page layout decides the size of the canvas. Size the canvas pixels to match it
@@ -398,7 +399,38 @@ void SDL2DisplayWindow::ProcessEvents()
 	{
 		DispatchEvent(event);
 	}
+
+#ifdef __EMSCRIPTEN__
+	for (auto& it : WindowList)
+		it.second->CheckPointerLock();
+#endif
 }
+
+#ifdef __EMSCRIPTEN__
+void SDL2DisplayWindow::CheckPointerLock()
+{
+	EmscriptenPointerlockChangeEvent status = {};
+	emscripten_get_pointerlock_status(&status);
+	bool locked = status.isActive && CursorLocked;
+
+	// Browsers release the pointer lock when Escape is pressed, and don't always pass the key on.
+	// Send the Escape ourselves so that a game can open its menu, like it would on the desktop.
+	if (HadPointerLock && !locked && CursorLocked && SDL_GetTicks() - LastEscapeTime > 500)
+	{
+		WindowHost->OnWindowKeyDown(InputKey::Escape);
+		WindowHost->OnWindowKeyUp(InputKey::Escape);
+	}
+	HadPointerLock = locked;
+
+	// Let the page know when a click is needed to capture the mouse
+	bool wantsPointerLock = CursorLocked && !locked;
+	if (WantsPointerLock != wantsPointerLock)
+	{
+		WantsPointerLock = wantsPointerLock;
+		EM_ASM({ if (Module.onMouseCaptureNeeded) Module.onMouseCaptureNeeded($0 != 0); }, wantsPointerLock ? 1 : 0);
+	}
+}
+#endif
 
 void SDL2DisplayWindow::RunLoop()
 {
@@ -593,6 +625,10 @@ void SDL2DisplayWindow::OnKeyUp(const SDL_KeyboardEvent& event)
 
 void SDL2DisplayWindow::OnKeyDown(const SDL_KeyboardEvent& event)
 {
+#ifdef __EMSCRIPTEN__
+	if (event.keysym.scancode == SDL_SCANCODE_ESCAPE)
+		LastEscapeTime = SDL_GetTicks();
+#endif
 	WindowHost->OnWindowKeyDown(ScancodeToInputKey(event.keysym.scancode));
 }
 

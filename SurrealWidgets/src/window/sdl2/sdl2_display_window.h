@@ -108,6 +108,13 @@ public:
 	bool CursorLocked = false;
 	bool isFullscreen = false;
 
+#ifdef __EMSCRIPTEN__
+	void CheckPointerLock();
+	bool HadPointerLock = false;
+	bool WantsPointerLock = false;
+	Uint32 LastEscapeTime = 0;
+#endif
+
 	static bool ExitRunLoop;
 	static Uint32 PaintEventNumber;
 	static std::unordered_map<int, SDL2DisplayWindow*> WindowList;
