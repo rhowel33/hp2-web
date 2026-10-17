@@ -180,7 +180,9 @@
 		Module.canvas.focus();
 		if (persist)
 			startSavingChanges();
-		Module.callMain(['--play', '--logstdout', '/game']);
+		// Development only: index.html?dev&args=--url=MapName passes extra engine arguments
+		const extraArgs = params.has('dev') && params.get('args') ? params.get('args').split(' ') : [];
+		Module.callMain(['--play', '--logstdout', ...extraArgs, '/game']);
 	}
 
 	// Copy files the game writes (saves, ini files) back to the store

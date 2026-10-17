@@ -448,7 +448,13 @@ inline void GLRenderDevice::SetDescriptorSet(uint32_t PolyFlags, const ComplexSu
 
 inline void ThrowIfGLError(const char* msg)
 {
+#ifdef __EMSCRIPTEN__
+	// In WebGL glGetError waits for the GPU process. It took a third of the frame time.
+	// The browser reports WebGL errors in its console instead.
+	(void)msg;
+#else
 	GLenum error = glGetError();
 	if (error != GL_NO_ERROR)
 		throw std::runtime_error(msg);
+#endif
 }
