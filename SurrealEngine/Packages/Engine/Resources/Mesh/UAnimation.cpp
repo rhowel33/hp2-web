@@ -109,8 +109,9 @@ void UAnimation::Load(ObjectStream* stream)
 void UAnimation::LoadHarryPotter2(ObjectStream* stream)
 {
 	// HP2 keeps the UT move layout, but the tracks only hold key counts plus two scales. The keys of all tracks are
-	// pooled after the sequences in compressed form: quaternions as int16 xyz / (1 + w), positions as int16 * scale,
-	// and key times as byte deltas in units of the track's time scale. There is no root track.
+	// pooled after the sequences in compressed form: quaternions as int16 asin(xyz) (+-32767 is +-pi/2, w rebuilt as
+	// the positive root), positions as int16 * scale, and key times as byte deltas in units of the track's time scale.
+	// There is no root track. A move without bone indices (the facial moves) has one track per RefBone, in order.
 	struct PackedTrack
 	{
 		int NumQuat, NumPos, NumTime;
@@ -199,12 +200,12 @@ void UAnimation::LoadHarryPotter2(ObjectStream* stream)
 
 			for (int k = 0; k < info.NumQuat; k++, q++)
 			{
-				float x = quats[q * 3] * (1.0f / 32767.0f);
-				float y = quats[q * 3 + 1] * (1.0f / 32767.0f);
-				float z = quats[q * 3 + 2] * (1.0f / 32767.0f);
-				float s = x * x + y * y + z * z;
-				float f = 2.0f / (1.0f + s);
-				track.KeyQuat.push_back(quaternion(x * f, y * f, z * f, (1.0f - s) / (1.0f + s)));
+				const float toRadians = 1.57079633f / 32767.0f;
+				float x = std::sin(quats[q * 3] * toRadians);
+				float y = std::sin(quats[q * 3 + 1] * toRadians);
+				float z = std::sin(quats[q * 3 + 2] * toRadians);
+				float w = std::sqrt(std::max(0.0f, 1.0f - x * x - y * y - z * z));
+				track.KeyQuat.push_back(quaternion(x, y, z, w));
 			}
 
 			float posScale = info.PosScale * (1.0f / 32767.0f);

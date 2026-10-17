@@ -134,9 +134,29 @@ const Array<int>& USkeletalMesh::GetTrackBones(UAnimation* anim)
 	if (it != TrackBoneCache.end())
 		return it->second;
 
+	// Many HP2 skeletons have several bones with the same name (a "bip01 Head" under a "bip01 Head", the fingers and
+	// toes), so match the n-th bone of a name in the animation to the n-th bone of that name in the mesh
 	Array<int>& bones = TrackBoneCache[anim];
+	std::map<std::string, int> seen;
 	for (const RefBone& bone : anim->RefBones)
-		bones.push_back(FindBone(bone.Name));
+	{
+		std::string key = bone.Name.ToString();
+		std::transform(key.begin(), key.end(), key.begin(), [](char c) { return (char)std::tolower((unsigned char)c); });
+		int occurrence = seen[key]++;
+
+		int first = -1, found = -1, count = 0;
+		for (size_t i = 0; i < RefSkeleton.size() && found < 0; i++)
+		{
+			if (RefSkeleton[i].Name == bone.Name)
+			{
+				if (first < 0)
+					first = (int)i;
+				if (count++ == occurrence)
+					found = (int)i;
+			}
+		}
+		bones.push_back(found >= 0 ? found : first);
+	}
 	return bones;
 }
 
@@ -162,9 +182,10 @@ void USkeletalMesh::SampleMove(UAnimation* anim, int moveIndex, float time, bool
 	const AnimMove& move = anim->Moves[moveIndex];
 	const Array<int>& trackBones = GetTrackBones(anim);
 
-	for (size_t i = 0; i < move.AnimTracks.size() && i < move.BoneIndices.size(); i++)
+	bool hasBoneIndices = !move.BoneIndices.empty();
+	for (size_t i = 0; i < move.AnimTracks.size() && (!hasBoneIndices || i < move.BoneIndices.size()); i++)
 	{
-		uint32_t animBone = move.BoneIndices[i];
+		uint32_t animBone = hasBoneIndices ? move.BoneIndices[i] : (uint32_t)i;
 		int bone = animBone < trackBones.size() ? trackBones[animBone] : -1;
 		if (bone < 0 || !mask[bone])
 			continue;
@@ -312,7 +333,14 @@ void USkeletalMesh::SkinPoints(const Array<mat4>& boneToMesh, Array<vec3>& point
 
 mat4 USkeletalMesh::GetMeshToWorld(UActor* actor, UMesh* mesh)
 {
-	mat4 objectToWorld = mat4::translate(actor->Location() + actor->PrePivot()) * Coords::Rotation(actor->Rotation()).ToMatrix() * mat4::scale(actor->DrawScale());
+	vec3 location = actor->Location() + actor->PrePivot();
+	if (engine->LaunchInfo.IsHarryPotter2() && UObject::TryCast<USkeletalMesh>(mesh))
+	{
+		// HP2's skeletal meshes have their origin at the feet (bottom of the model), while an actor's Location is the
+		// center of its collision cylinder. Stand the model on the bottom of the cylinder.
+		location.z -= actor->CollisionHeight();
+	}
+	mat4 objectToWorld = mat4::translate(location) * Coords::Rotation(actor->Rotation()).ToMatrix() * mat4::scale(actor->DrawScale());
 	return objectToWorld * mesh->meshToObject;
 }
 
