@@ -118,6 +118,82 @@ void UActor::TickLadder(float elapsed)
 		LadderMode = false;
 }
 
+bool UActor::TryHP2Mount(UPawn* pawn, const CollisionHit& hit)
+{
+	// HP2's walking and falling physics climbed onto ledges higher than a step but lower than Pawn.MaxMountHeight:
+	// it found the spot on top and called the Mount(Delta) event. harry then plays a climb anim that moves him.
+	static PropertyDataOffset mountOffset = pawn->GetPropertyDataOffset("MaxMountHeight");
+	if (mountOffset.DataOffset == ~(size_t)0 || hit.Actor)
+		return false;
+	float maxMount = pawn->Value<float>(mountOffset);
+	if (maxMount <= pawn->MaxStepHeight())
+		return false;
+
+	// Only when pushing into the wall
+	vec3 push = pawn->Acceleration();
+	push.z = 0.0f;
+	vec3 into = -hit.Normal;
+	into.z = 0.0f;
+	if (dot(push, push) < 1.0f || dot(into, into) < 0.01f)
+		return false;
+	into = normalize(into);
+	if (dot(normalize(push), into) < 0.5f)
+		return false;
+
+	vec3 delta;
+	if (!FindHP2Ledge(pawn, Location(), into, delta))
+		return false;
+
+	CallEvent(pawn, "Mount", { ExpressionValue::VectorValue(delta) });
+	return true;
+}
+
+bool UActor::FindHP2Ledge(UPawn* pawn, const vec3& start, vec3 into, vec3& delta)
+{
+	static PropertyDataOffset mountOffset = pawn->GetPropertyDataOffset("MaxMountHeight");
+	if (mountOffset.DataOffset == ~(size_t)0)
+		return false;
+	float maxMount = pawn->Value<float>(mountOffset);
+	into.z = 0.0f;
+	if (dot(into, into) < 0.01f)
+		return false;
+	into = normalize(into);
+
+	float radius = CollisionRadius();
+	float height = CollisionHeight();
+	auto firstHit = [&](const vec3& from, const vec3& to) -> CollisionHit
+	{
+		CollisionHitList hits = XLevel()->Collision.Trace(from, to, height, radius, false, true, false);
+		return hits.empty() ? CollisionHit() : hits.front();
+	};
+
+	// Room above, room over the top of the ledge, then the ledge's top surface
+	vec3 top = start + vec3(0.0f, 0.0f, maxMount);
+	CollisionHit up = firstHit(start, top);
+	vec3 raised = start + (top - start) * std::max(up.Fraction - 0.01f, 0.0f);
+	float rise = raised.z - start.z;
+	if (rise <= pawn->MaxStepHeight())
+		return false;
+
+	vec3 over = raised + into * (radius + 8.0f);
+	CollisionHit forward = firstHit(raised, over);
+	if (forward.Fraction < 1.0f)
+		return false;
+
+	vec3 bottom = over - vec3(0.0f, 0.0f, rise);
+	CollisionHit down = firstHit(over, bottom);
+	if (down.Fraction >= 1.0f || down.Normal.z < 0.7f)
+		return false;
+
+	vec3 landing = over + (bottom - over) * down.Fraction + vec3(0.0f, 0.0f, 1.0f);
+	float climb = landing.z - start.z;
+	if (climb <= pawn->MaxStepHeight() || climb > maxMount)
+		return false;
+
+	delta = landing - start;
+	return true;
+}
+
 void UActor::TickWalking(float elapsed)
 {
 	if (LadderMode)
@@ -237,6 +313,10 @@ void UActor::TickWalking(float elapsed)
 				}
 				else if (hit.Normal.z < 0.2f && hit.Normal.z > -0.2f)
 				{
+					// HP2: walking into a ledge Harry can climb
+					if (engine->LaunchInfo.IsHarryPotter2() && TryHP2Mount(pawn, hit))
+						return;
+
 					// We hit a wall
 					FireHitWall(hit);
 

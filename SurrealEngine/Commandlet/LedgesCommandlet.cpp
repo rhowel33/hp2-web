@@ -1,0 +1,86 @@
+#include "Precomp.h"
+#include "LedgesCommandlet.h"
+#include "DebuggerApp.h"
+#include "Engine.h"
+#include "Packages/Engine/Actors/UActor.h"
+#include "Packages/Engine/Resources/Level/ULevel.h"
+#include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
+#include "Packages/Engine/UViewport.h"
+
+LedgesCommandlet::LedgesCommandlet()
+{
+	SetLongFormName("ledges");
+	SetShortDescription("List spots near the player where HP2's climbing would find a ledge");
+}
+
+void LedgesCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
+{
+	UPawn* pawn = engine ? engine->viewport->Actor() : nullptr;
+	if (!pawn)
+	{
+		console->WriteOutput("No player pawn" + console->NewLine());
+		return;
+	}
+
+	float range = args.empty() ? 1000.0f : (float)std::atof(args.c_str());
+	float radius = pawn->CollisionRadius();
+	float height = pawn->CollisionHeight();
+	vec3 origin = pawn->Location();
+	auto firstHit = [&](const vec3& from, const vec3& to) -> CollisionHit
+	{
+		CollisionHitList hits = pawn->XLevel()->Collision.Trace(from, to, height, radius, false, true, false);
+		return hits.empty() ? CollisionHit() : hits.front();
+	};
+
+	// Stand on the floor at points of a grid, walk a little in 8 directions and see if the wall that stops us is climbable
+	int found = 0;
+	for (float y = -range; y <= range && found < 60; y += 64.0f)
+	{
+		for (float x = -range; x <= range && found < 60; x += 64.0f)
+		{
+			vec3 high = origin + vec3(x, y, 256.0f);
+			vec3 low = origin + vec3(x, y, -512.0f);
+			CollisionHit floor = firstHit(high, low);
+			if (floor.Fraction >= 1.0f || floor.Fraction <= 0.0f || floor.Normal.z < 0.7f)
+				continue;
+			vec3 start = high + (low - high) * floor.Fraction + vec3(0.0f, 0.0f, 1.0f);
+
+			for (int dir = 0; dir < 8; dir++)
+			{
+				float angle = dir * 3.14159265f / 4.0f;
+				vec3 forward(std::cos(angle), std::sin(angle), 0.0f);
+				vec3 end = start + forward * 64.0f;
+				CollisionHit wall = firstHit(start, end);
+				if (wall.Fraction >= 1.0f || wall.Normal.z >= 0.2f || wall.Normal.z <= -0.2f)
+					continue;
+
+				// Something in front of the wall (a statue, a BlockPlayer) would stop the player first
+				CollisionHitList blockers = pawn->XLevel()->Collision.Trace(start, end, height, radius, true, false, false);
+				bool blocked = false;
+				for (const CollisionHit& hit : blockers)
+				{
+					if (hit.Actor && hit.Actor != pawn && hit.Fraction <= wall.Fraction && (hit.Actor->bBlockPlayers() || hit.Actor->Brush()))
+						blocked = true;
+				}
+				if (blocked)
+					continue;
+				vec3 at = start + (end - start) * std::max(wall.Fraction - 0.02f, 0.0f);
+				vec3 delta;
+				if (pawn->FindHP2Ledge(pawn, at, -wall.Normal, delta))
+				{
+					int yaw = (int)(std::atan2(-wall.Normal.y, -wall.Normal.x) * 32768.0f / 3.14159265f) & 0xffff;
+					console->WriteOutput("Location=(X=" + std::to_string(at.x) + ",Y=" + std::to_string(at.y) + ",Z=" + std::to_string(at.z) +
+						") Yaw=" + std::to_string(yaw) + " climb=" + std::to_string(delta.z) + console->NewLine());
+					found++;
+					break;
+				}
+			}
+		}
+	}
+	console->WriteOutput(std::to_string(found) + " ledges" + console->NewLine());
+}
+
+void LedgesCommandlet::OnPrintHelp(DebuggerApp* console)
+{
+	console->WriteOutput("Syntax: ledges [range]" + console->NewLine());
+}

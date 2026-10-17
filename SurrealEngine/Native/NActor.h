@@ -55,6 +55,7 @@ public:
 	static void SetBase(UObject* Self, UObject* NewBase);
 	static void SetCollision(UObject* Self, std::optional<bool> NewColActors, std::optional<bool> NewBlockActors, std::optional<bool> NewBlockPlayers);
 	static void SetCollisionSize(UObject* Self, float NewRadius, float NewHeight, BitfieldBool& ReturnValue);
+	static void SetCollisionSize_HP2(UObject* Self, float NewRadius, float NewHeight, std::optional<float> NewWidth, BitfieldBool& ReturnValue);
 	static void SetLocation(UObject* Self, const vec3& NewLocation, BitfieldBool& ReturnValue);
 	static void SetOwner(UObject* Self, UObject* NewOwner);
 	static void SetPhysics(UObject* Self, uint8_t newPhysics);

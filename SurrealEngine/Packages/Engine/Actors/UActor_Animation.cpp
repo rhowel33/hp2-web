@@ -358,6 +358,15 @@ void UActor::PlayAnim_HP(const NameString& Sequence, std::optional<float> Rate, 
 	target->PlayAnim(Sequence, rate, tweenTime);
 	if (channel || IsAnimChannel() || !Type || *Type == EAnimType::AT_Replace)
 		target->AnimPlayStamp = ++NextAnimPlayStamp;
+
+	// RootBone 'Move' isn't a bone: the anim's root bone motion moves the actor (harry's climb anims)
+	if (!channel)
+	{
+		if (RootBone && RootBone->ToString() == "Move")
+			StartRootMotion(Sequence);
+		else
+			RootMotionActive = false;
+	}
 }
 
 void UActor::LoopAnim_HP(const NameString& Sequence, std::optional<float> Rate, std::optional<float> TweenTime, std::optional<float> MinRate, std::optional<EAnimType> Type, std::optional<NameString> RootBone)
@@ -372,6 +381,63 @@ void UActor::LoopAnim_HP(const NameString& Sequence, std::optional<float> Rate, 
 	target->LoopAnim(Sequence, rate, tweenTime, MinRate ? *MinRate : 0.0f);
 	if (channel || IsAnimChannel() || !Type || *Type == EAnimType::AT_Replace)
 		target->AnimPlayStamp = ++NextAnimPlayStamp;
+
+	if (!channel)
+	{
+		if (RootBone && RootBone->ToString() == "Move")
+			StartRootMotion(Sequence);
+		else
+			RootMotionActive = false;
+	}
+}
+
+void UActor::StartRootMotion(const NameString& sequence)
+{
+	USkeletalMesh* mesh = UObject::TryCast<USkeletalMesh>(Mesh());
+	vec3 start;
+	if (!mesh || !mesh->GetRootPosition(this, sequence, 0.0f, start))
+	{
+		RootMotionActive = false;
+		return;
+	}
+	RootMotionActive = true;
+	RootMotionSequence = sequence;
+	RootMotionStart = start;
+	RootMotionLast = start;
+}
+
+void UActor::TickRootMotion()
+{
+	if (!RootMotionActive)
+		return;
+
+	USkeletalMesh* mesh = UObject::TryCast<USkeletalMesh>(Mesh());
+	vec3 position;
+	if (!mesh || AnimSequence() != RootMotionSequence || !mesh->GetRootPosition(this, RootMotionSequence, std::max(AnimFrame(), 0.0f), position))
+	{
+		RootMotionActive = false;
+		return;
+	}
+
+	// Move the actor by how far the root bone moved this tick, turned and scaled like the mesh
+	vec3 delta = position - RootMotionLast;
+	RootMotionLast = position;
+	vec3 worldDelta = (USkeletalMesh::GetMeshToWorld(this, mesh) * vec4(delta, 0.0f)).xyz();
+	vec3 vertical(0.0f, 0.0f, worldDelta.z);
+	vec3 horizontal(worldDelta.x, worldDelta.y, 0.0f);
+	if (worldDelta.z > 0.0f)
+	{
+		TryMove(vertical);
+		TryMove(horizontal);
+	}
+	else
+	{
+		TryMove(horizontal);
+		TryMove(vertical);
+	}
+
+	if (bAnimFinished())
+		RootMotionActive = false;
 }
 
 bool UActor::IsAnimChannel()

@@ -434,7 +434,7 @@ public:
 
 	bool SetLocation(const vec3& newLocation);
 	bool SetRotation(const Rotator& newRotation);
-	bool SetCollisionSize(float newRadius, float newHeight);
+	bool SetCollisionSize(float newRadius, float newHeight, std::optional<float> newWidth = {});
 
 	UObject* Trace(vec3& hitLocation, vec3& hitNormal, const vec3& traceEnd, const vec3& traceStart, bool bTraceActors, const vec3& extent);
 	// Unreal 227's version of Actor.Trace()
@@ -585,6 +585,17 @@ public:
 	Rotator BoneRot(const NameString& Bone);
 	bool GetBoneToWorld(int bone, mat4& boneToWorld);
 	void UpdateWeaponLocation();
+
+	// HP2 climbing: physics finds ledges and calls Pawn.Mount, and the climb anims (played with RootBone 'Move')
+	// move the actor by their root bone's motion
+	bool TryHP2Mount(UPawn* pawn, const CollisionHit& hit);
+	bool FindHP2Ledge(UPawn* pawn, const vec3& start, vec3 into, vec3& delta);
+	void StartRootMotion(const NameString& sequence);
+	void TickRootMotion();
+	bool RootMotionActive = false;
+	NameString RootMotionSequence;
+	vec3 RootMotionStart = vec3(0.0f);
+	vec3 RootMotionLast = vec3(0.0f);
 
 	// Tweening blend animation state (per slot)
 	struct

@@ -72,7 +72,10 @@ void NActor::RegisterFunctions()
 	RegisterVMNativeFunc_4("Actor", "RadiusActors", &NActor::RadiusActors, 310);
 	RegisterVMNativeFunc_1("Actor", "SetBase", &NActor::SetBase, 298);
 	RegisterVMNativeFunc_3("Actor", "SetCollision", &NActor::SetCollision, 262);
-	RegisterVMNativeFunc_3("Actor", "SetCollisionSize", &NActor::SetCollisionSize, 283);
+	if (engine->LaunchInfo.IsHarryPotter2())
+		RegisterVMNativeFunc_4("Actor", "SetCollisionSize", &NActor::SetCollisionSize_HP2, 283);
+	else
+		RegisterVMNativeFunc_3("Actor", "SetCollisionSize", &NActor::SetCollisionSize, 283);
 	RegisterVMNativeFunc_2("Actor", "SetLocation", &NActor::SetLocation, 267);
 	RegisterVMNativeFunc_1("Actor", "SetOwner", &NActor::SetOwner, 272);
 	if (!engine->LaunchInfo.IsDeusEx())
@@ -150,7 +153,9 @@ void NActor::RegisterFunctions()
 		RegisterVMNativeFunc_2("Actor", "GetWorldCollisionBox", &NActor::GetWorldCollisionBox, 286);
 		RegisterVMNativeFunc_1("Actor", "GetRenderExtent", &NActor::GetRenderExtent, 274);
 		if (engine->LaunchInfo.IsHarryPotter2())
+		{
 			RegisterVMNativeFunc_6("Actor", "CreateAnimChannel", &NActor::CreateAnimChannel_HP2, 265);
+		}
 		else
 			RegisterVMNativeFunc_5("Actor", "CreateAnimChannel", &NActor::CreateAnimChannel, 265);
 		RegisterVMNativeFunc_2("Actor", "BoneNumber", &NActor::BoneNumber, 268);
@@ -645,6 +650,11 @@ void NActor::SetCollision(UObject* Self, std::optional<bool> NewColActors, std::
 void NActor::SetCollisionSize(UObject* Self, float NewRadius, float NewHeight, BitfieldBool& ReturnValue)
 {
 	ReturnValue = UObject::Cast<UActor>(Self)->SetCollisionSize(NewRadius, NewHeight);
+}
+
+void NActor::SetCollisionSize_HP2(UObject* Self, float NewRadius, float NewHeight, std::optional<float> NewWidth, BitfieldBool& ReturnValue)
+{
+	ReturnValue = UObject::Cast<UActor>(Self)->SetCollisionSize(NewRadius, NewHeight, NewWidth);
 }
 
 void NActor::SetLocation(UObject* Self, const vec3& NewLocation, BitfieldBool& ReturnValue)

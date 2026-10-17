@@ -103,6 +103,8 @@ set(SURREALCOMMON_SOURCES
 	SurrealEngine/Commandlet/FrontEndCommandlet.h
 	SurrealEngine/Commandlet/SkelInfoCommandlet.cpp
 	SurrealEngine/Commandlet/SkelInfoCommandlet.h
+	SurrealEngine/Commandlet/LedgesCommandlet.cpp
+	SurrealEngine/Commandlet/LedgesCommandlet.h
 	SurrealEngine/Commandlet/InputCommandlet.cpp
 	SurrealEngine/Commandlet/InputCommandlet.h
 	SurrealEngine/Commandlet/PropsCommandlet.cpp
@@ -774,6 +776,8 @@ set(SURREALCOMMON_SOURCES
 	SurrealEngine/Collision/TopLevel/CollisionTest.h
 	SurrealEngine/Collision/TopLevel/TraceTest.cpp
 	SurrealEngine/Collision/TopLevel/TraceTest.h
+	SurrealEngine/Collision/TopLevel/CollisionShape.cpp
+	SurrealEngine/Collision/TopLevel/CollisionShape.h
 	SurrealEngine/Collision/TopLevel/OverlapTest.cpp
 	SurrealEngine/Collision/TopLevel/OverlapTest.h
 	SurrealEngine/Collision/BottomLevel/TraceRayModel.cpp

@@ -68,6 +68,9 @@ public:
 	// Where a held weapon goes: the weapon bone's transform adjusted by WeaponAdjust
 	bool GetWeaponToMesh(const Array<mat4>& boneToMesh, mat4& weaponToMesh) const;
 
+	// Position of the root bone (bone 0) in a sequence at AnimFrame (0..1)
+	bool GetRootPosition(UActor* actor, const NameString& sequence, float animFrame, vec3& position);
+
 	Array<ExtMeshWedge> ExtWedges;
 	Array<vec3> Points;
 	Array<RefSkeletonBone> RefSkeleton;

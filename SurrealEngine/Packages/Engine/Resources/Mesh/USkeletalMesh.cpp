@@ -275,6 +275,10 @@ void USkeletalMesh::GetBoneMatrices(UActor* actor, Array<mat4>& boneToMesh)
 		Array<bool> mask(numBones, true);
 		ApplyAnimation(source, anim, mask, pose);
 
+		// The actor itself is being moved by the root bone's motion (HP2 climbing), so keep the root where it started
+		if (source->RootMotionActive && numBones > 0)
+			pose[0].Position = source->RootMotionStart;
+
 		// HP2 anim channels: AnimChannel actors owned by the actor play on a bone and its children. They override
 		// the actor's own animation until the actor plays something new with AT_Replace (unless not replaceable).
 		Array<UActor*> channels;
@@ -329,6 +333,25 @@ void USkeletalMesh::SkinPoints(const Array<mat4>& boneToMesh, Array<vec3>& point
 				points[weight.PointIndex] += (m * vec4(LocalPoints[i], 1.0f)).xyz() * (weight.BoneWeight * (1.0f / 65535.0f));
 		}
 	}
+}
+
+bool USkeletalMesh::GetRootPosition(UActor* actor, const NameString& sequence, float animFrame, vec3& position)
+{
+	UAnimation* anim = GetAnimation(actor);
+	if (!anim || RefSkeleton.empty())
+		return false;
+	int seqIndex = anim->FindSequence(sequence);
+	if (seqIndex < 0 || seqIndex >= (int)anim->Moves.size())
+		return false;
+
+	Array<BonePose> pose(RefSkeleton.size());
+	pose[0].Orientation = RefSkeleton[0].Orientation;
+	pose[0].Position = RefSkeleton[0].Position;
+	Array<bool> mask(RefSkeleton.size(), false);
+	mask[0] = true;
+	SampleMove(anim, seqIndex, clamp(animFrame, 0.0f, 1.0f) * anim->Moves[seqIndex].TrackTime, false, mask, pose);
+	position = pose[0].Position;
+	return true;
 }
 
 bool USkeletalMesh::GetWeaponToMesh(const Array<mat4>& boneToMesh, mat4& weaponToMesh) const

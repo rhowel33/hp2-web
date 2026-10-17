@@ -1,6 +1,7 @@
 
 #include "Precomp.h"
 #include "OverlapTest.h"
+#include "CollisionShape.h"
 #include "Collision/BottomLevel/OverlapAABBModel.h"
 #include "Packages/Engine/Actors/UActor.h"
 #include "Packages/Engine/Actors/Brush/UMover.h"
@@ -281,6 +282,11 @@ Array<UActor*> OverlapTester::EncroachingActors(UActor* actor)
 
 bool OverlapTester::IsOverlapping(UActor* actor1, UActor* actor2)
 {
+	// Test the plain cylinder against the other actor's shape
+	CollisionShape shape;
+	if (CollisionShape::Get(actor1, shape) && !CollisionShape::Get(actor2, shape))
+		std::swap(actor1, actor2);
+
 	return CylinderActorOverlap(to_dvec3(actor1->Location()), actor1->CollisionHeight(), actor1->CollisionRadius(), actor2);
 }
 
@@ -333,6 +339,10 @@ bool OverlapTester::SphereActorOverlap(const dvec3& sphereCenter, double sphereR
 	if (actor->Brush()) // Ignore brushes for now
 		return false;
 
+	CollisionShape shape;
+	if (CollisionShape::Get(actor, shape))
+		return shape.OverlapsSphere(sphereCenter, sphereRadius);
+
 	dvec3 center = to_dvec3(actor->Location());
 	double height = actor->CollisionHeight();
 	double radius = actor->CollisionRadius();
@@ -345,6 +355,10 @@ bool OverlapTester::CylinderActorOverlap(const dvec3& origin, double cylinderHei
 {
 	if (actor->Brush()) // Ignore brushes for now
 		return false;
+
+	CollisionShape shape;
+	if (CollisionShape::Get(actor, shape))
+		return shape.OverlapsCylinder(origin, cylinderHeight, cylinderRadius);
 
 	dvec3 center = to_dvec3(actor->Location());
 	double height = actor->CollisionHeight();

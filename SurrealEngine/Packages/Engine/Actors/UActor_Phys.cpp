@@ -1,6 +1,7 @@
 
 #include "Precomp.h"
 #include "UActor.h"
+#include "Collision/TopLevel/CollisionShape.h"
 #include "VM/ScriptCall.h"
 #include "Engine.h"
 #include "Packages/Engine/Actors/UProjectile.h"
@@ -129,13 +130,20 @@ void UActor::TurnBasedActors(const Rotator& deltaRotation)
 	}
 }
 
-bool UActor::SetCollisionSize(float newRadius, float newHeight)
+bool UActor::SetCollisionSize(float newRadius, float newHeight, std::optional<float> newWidth)
 {
 	// To do: return false if there isn't room
 
 	XLevel()->Collision.RemoveFromCollision(this);
 	CollisionRadius() = newRadius;
 	CollisionHeight() = newHeight;
+	if (newWidth)
+	{
+		// HP2: Y size of a collision box, or how far up a cylinder sits
+		static PropertyDataOffset widthOffset = GetPropertyDataOffset("CollisionWidth");
+		if (widthOffset.DataOffset != ~(size_t)0)
+			Value<float>(widthOffset) = *newWidth;
+	}
 	XLevel()->Collision.AddToCollision(this);
 	return true;
 }
@@ -414,7 +422,10 @@ CollisionHit UActor::TryMove(const vec3& delta, bool dryRun, bool isOwnBaseBlock
 	CollisionHitList hits;
 	if (!Brush())
 	{
-		hits = XLevel()->Collision.Trace(Location(), Location() + delta, CollisionHeight(), CollisionRadius(), bCollideActors(), bCollideWorld(), false);
+		vec3 from = Location();
+		if (engine->LaunchInfo.IsHarryPotter2())
+			from += CollisionShape::GetCylinderOffset(this);
+		hits = XLevel()->Collision.Trace(from, from + delta, CollisionHeight(), CollisionRadius(), bCollideActors(), bCollideWorld(), false);
 		if (bCollideWorld() || bBlockActors() || bBlockPlayers())
 		{
 			for (auto& hit : hits)

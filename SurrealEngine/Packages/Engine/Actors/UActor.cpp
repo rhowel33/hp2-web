@@ -179,7 +179,10 @@ void UActor::Tick(float elapsed)
 	if (engine->LaunchInfo.IsDeusEx())
 		TickBlendAnimation(elapsed);
 	if (engine->LaunchInfo.IsHarryPotter2())
+	{
+		TickRootMotion();
 		UpdateWeaponLocation();
+	}
 
 	if (Role() >= ROLE_SimulatedProxy && IsEventEnabled(EventName::Tick))
 	{

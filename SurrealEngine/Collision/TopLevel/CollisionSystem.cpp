@@ -10,6 +10,7 @@
 #include "Collision/BottomLevel/TraceRayModel.h"
 #include "Collision/TopLevel/OverlapTest.h"
 #include "Collision/TopLevel/TraceTest.h"
+#include "Collision/TopLevel/CollisionShape.h"
 
 bool CollisionSystem::IsOverlapping(UActor* actor1, UActor* actor2)
 {
@@ -126,6 +127,12 @@ void CollisionSystem::AddToCollision(UActor* actor)
 				location = bbox.center();
 				extents = bbox.extents() + 0.1f; // 0.1 for numerical stability
 			}
+		}
+		else
+		{
+			CollisionShape shape;
+			if (CollisionShape::Get(actor, shape))
+				shape.GetBounds(location, extents);
 		}
 
 		actor->Collision.Inserted = true;

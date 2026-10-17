@@ -3,6 +3,7 @@
 #include "PropsCommandlet.h"
 #include "DebuggerApp.h"
 #include "Engine.h"
+#include "Utils/StrTools.h"
 #include "Packages/Core/UClass.h"
 #include "Packages/Engine/Actors/UActor.h"
 #include "Packages/Engine/Resources/Level/ULevel.h"
@@ -38,6 +39,30 @@ void PropsCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 		return;
 	}
 
+	// "props find <property> <value>": list every actor whose property has that value
+	if (words.size() == 3 && words[0] == "find")
+	{
+		int count = 0;
+		for (UActor* actor : engine->Level->Actors)
+		{
+			if (!actor)
+				continue;
+			try
+			{
+				if (StrTools::equals_ignore_case(actor->GetPropertyAsString(words[1]), words[2]))
+				{
+					console->WriteOutput(actor->Name.ToString() + " (" + actor->Class->Name.ToString() + ") state=" + actor->GetStateName().ToString() + console->NewLine());
+					count++;
+				}
+			}
+			catch (const std::exception&)
+			{
+			}
+		}
+		console->WriteOutput(std::to_string(count) + " actors" + console->NewLine());
+		return;
+	}
+
 	NameString target(words[0]);
 	UActor* found = nullptr;
 	for (UActor* actor : engine->Level->Actors)
@@ -56,6 +81,50 @@ void PropsCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 	}
 
 	console->WriteOutput(found->Name.ToString() + " (" + found->Class->Name.ToString() + ") state=" + found->GetStateName().ToString() + console->NewLine());
+
+	// "props <actor> trace <dx> <dy> <dz>": sweep the actor's collision cylinder by that offset and list what it hits
+	if (words.size() == 5 && words[1] == "trace")
+	{
+		vec3 from = found->Location();
+		vec3 to = from + vec3((float)std::atof(words[2].c_str()), (float)std::atof(words[3].c_str()), (float)std::atof(words[4].c_str()));
+		CollisionHitList hits = found->XLevel()->Collision.Trace(from, to, found->CollisionHeight(), found->CollisionRadius(), true, true, false);
+		for (const CollisionHit& hit : hits)
+		{
+			console->WriteOutput("    t=" + std::to_string(hit.Fraction) + " normal=(" + std::to_string(hit.Normal.x) + "," + std::to_string(hit.Normal.y) + "," + std::to_string(hit.Normal.z) + ") " +
+				(hit.Actor ? hit.Actor->Name.ToString() : std::string("world")) + console->NewLine());
+		}
+		if (hits.empty())
+			console->WriteOutput("    no hits" + console->NewLine());
+		return;
+	}
+
+	// "props <actor> set <property> <value>": change a property (Location also moves the actor in the collision system)
+	if (words.size() >= 4 && words[1] == "set")
+	{
+		std::string value = args.substr(args.find(words[2]) + words[2].size() + 1);
+		try
+		{
+			if (words[2] == "Location")
+			{
+				vec3 loc = found->Location();
+				found->SetPropertyFromString("Location", value);
+				vec3 newLoc = found->Location();
+				found->Location() = loc;
+				found->SetLocation(newLoc);
+			}
+			else
+			{
+				found->SetPropertyFromString(words[2], value);
+			}
+			console->WriteOutput("    " + words[2] + " = " + found->GetPropertyAsString(words[2]) + console->NewLine());
+		}
+		catch (const std::exception& e)
+		{
+			console->WriteOutput("    " + words[2] + ": " + e.what() + console->NewLine());
+		}
+		return;
+	}
+
 	for (size_t i = 1; i < words.size(); i++)
 	{
 		try
@@ -72,4 +141,5 @@ void PropsCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 void PropsCommandlet::OnPrintHelp(DebuggerApp* console)
 {
 	console->WriteOutput("Syntax: props <actor or class name> <property> [property...]" + console->NewLine());
+	console->WriteOutput("        props <actor or class name> set <property> <value>" + console->NewLine());
 }
