@@ -1003,8 +1003,9 @@ std::string PackageManager::Localize(NameString packageName, const NameString& s
 	{
 		try
 		{
-			auto localizedFileName = fs::path(packageName.ToString() + "." + languageExtension);
-			auto intFileName = fs::path(packageName.ToString() + ".int");
+			// HP2 reads its cutscene scripts as "Cutscenes\name", so the package name can be a Windows path
+			auto localizedFileName = convert_path_separators(packageName.ToString() + "." + languageExtension);
+			auto intFileName = convert_path_separators(packageName.ToString() + ".int");
 
 			if (IsUnreal1_227k() || (IsUnrealTournament_469() && launchInfo.gameSubVersion >= 4))
 			{
