@@ -56,6 +56,7 @@
 #include "GameWindow.h"
 #include "RenderDevice/RenderDevice.h"
 #include "HP2/HP2FrontEnd.h"
+#include "HP2/HP2PersistentActors.h"
 #include "VM/Frame.h"
 #include "VM/ScriptCall.h"
 #include "Video/VideoPlayer.h"
@@ -172,6 +173,9 @@ void Engine::Startup()
 
 	if (!LaunchInfo.noEntryMap)
 		LoadEntryMap();
+
+	if (LaunchInfo.IsHarryPotter2())
+		HP2PersistentActors::Clear();
 
 	if (LaunchInfo.url.empty())
 		LoadMap(GetDefaultURL(packages->GetIniValue("system", "URL", "LocalMap")));
@@ -868,6 +872,8 @@ void Engine::StartHarryPotter2Game()
 
 	// Like the original's SAVESLOT=<n>: the slot is the folder Save\Slot<n>, and the save in it is always Save0.usa
 	packages->SetSaveFolderPath(packages->GetRootFolderPath() / "Save" / ("Slot" + std::to_string(frontEnd->GetSlot())));
+	if (frontEnd->GetAction() == HP2FrontEnd::Action::NewGame)
+		HP2PersistentActors::Clear();
 
 	// Show the loading artwork while the first map loads
 	int width = viewport->ViewportWidth();
@@ -1149,7 +1155,10 @@ void Engine::LoadMap(const UnrealURL& url, const std::map<std::string, std::stri
 
 		// Note: the events may spawn actors. We can't use iterators here.
 		if (LaunchInfo.IsHarryPotter2())
+		{
+			HP2PersistentActors::Load(Level, LevelPackage->GetPackageName().ToString());
 			ScreenActorsByGameState(GetHarryPotter2GameState());
+		}
 
 		for (size_t i = 0; i < loadActorCount; i++) { if (Level->Actors[i]) CallEvent(Level->Actors[i], EventName::PreBeginPlay); }
 		for (size_t i = 0; i < loadActorCount; i++) { if (Level->Actors[i]) CallEvent(Level->Actors[i], EventName::BeginPlay); }
@@ -1629,6 +1638,18 @@ std::string Engine::ConsoleCommand(UObject* context, const std::string& commandl
 		}
 
 		LogMessage("Couldn't find map " + maparg);
+	}
+	else if (command == "savepactors" && LaunchInfo.IsHarryPotter2())
+	{
+		if (Level && LevelPackage)
+			HP2PersistentActors::Save(Level, LevelPackage->GetPackageName().ToString());
+		return {};
+	}
+	else if (command == "loadgame" && args.size() <= 2)
+	{
+		// Load a save the same way the front end does: travel to ?load=<n> in the current save folder
+		ClientTravel("?load=" + (args.size() == 2 ? args[1] : std::string("0")), ETravelType::TRAVEL_Absolute, false);
+		return {};
 	}
 	else if (command == "switchlevel" && args.size() == 2)
 	{
