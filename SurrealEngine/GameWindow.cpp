@@ -174,6 +174,11 @@ std::unique_ptr<GameWindow> GameWindow::Create(GameWindowHost* windowHost)
 	else if (renderDevice == "opengl")
 		api = RenderAPI::OpenGL;
 
+#ifdef __EMSCRIPTEN__
+	// WebGL is the only option in the browser
+	api = RenderAPI::OpenGL;
+#endif
+
 	return std::make_unique<GameWindow>(windowHost, api);
 }
 

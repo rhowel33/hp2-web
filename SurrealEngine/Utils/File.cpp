@@ -430,6 +430,9 @@ std::string OS::executable_path()
 	}
 
 	return std::string(exePath);
+#elif defined(__EMSCRIPTEN__)
+	// SurrealEngine.pk3 is placed in the root of the virtual file system
+	return "/";
 #else
 	#ifndef PROC_EXE_PATH
 	#define PROC_EXE_PATH "/proc/self/exe"

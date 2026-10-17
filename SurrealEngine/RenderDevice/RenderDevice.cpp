@@ -2,7 +2,9 @@
 #include "Precomp.h"
 #include "RenderDevice.h"
 #include "LauncherSettings.h"
+#ifndef __EMSCRIPTEN__
 #include "Vulkan/VulkanRenderDevice.h"
+#endif
 #include "OpenGL/GLRenderDevice.h"
 #ifdef WIN32
 #include "D3D11/D3D11RenderDevice.h"
@@ -29,11 +31,14 @@ RenderDevice::RenderDevice()
 
 std::unique_ptr<RenderDevice> RenderDevice::Create(Widget* viewport, RenderAPI renderAPI)
 {
+#ifndef __EMSCRIPTEN__
 	if (renderAPI == RenderAPI::Vulkan)
 	{
 		return std::make_unique<VulkanRenderDevice>(viewport);
 	}
-	else if (renderAPI == RenderAPI::OpenGL)
+	else
+#endif
+	if (renderAPI == RenderAPI::OpenGL)
 	{
 		return std::make_unique<GLRenderDevice>(viewport);
 	}

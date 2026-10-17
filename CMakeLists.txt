@@ -2,8 +2,17 @@ cmake_minimum_required(VERSION 3.15)
 
 project(SurrealEngine)
 
+if(EMSCRIPTEN)
+	# All code must agree on the exception handling ABI
+	add_compile_options(-fwasm-exceptions)
+	add_link_options(-fwasm-exceptions)
+	set(SURREAL_WEB_ENVIRONMENT "web" CACHE STRING "Emscripten environment to build for: web, or node for headless testing")
+endif()
+
 add_subdirectory(Thirdparty/openmpt)
-add_subdirectory(SurrealGPU)
+if(NOT EMSCRIPTEN)
+	add_subdirectory(SurrealGPU)
+endif()
 add_subdirectory(SurrealWidgets)
 
 if (WIN32 OR APPLE)
@@ -1152,6 +1161,11 @@ elseif(HAIKU)
 	set(THIRDPARTY_SOURCES ${THIRDPARTY_SOURCES} ${THIRDPARTY_UNIX_SOURCES})
 	add_definitions(-DUNIX -D_UNIX)
 	add_link_options(-pthread)
+elseif(EMSCRIPTEN)
+	# Vulkan isn't available in the browser. Rendering goes through the OpenGL device on WebGL 2
+	list(FILTER SURREALCOMMON_SOURCES EXCLUDE REGEX "SurrealEngine/RenderDevice/Vulkan/")
+	list(REMOVE_ITEM SURREALCOMMON_LIBS surrealgpu)
+	add_definitions(-DUNIX -D_UNIX)
 else()
 	set(SURREALCOMMON_SOURCES ${SURREALCOMMON_SOURCES})
 	set(SURREALCOMMON_LIBS ${SURREALCOMMON_LIBS} ${SURREALCOMMON_UNIX_LIBS} ${CMAKE_DL_LIBS} -lasound)
@@ -1169,7 +1183,11 @@ if(MSVC)
 	set_source_files_properties(${SURREALVIDEO_SOURCES} PROPERTIES COMPILE_FLAGS "/wd4244 /wd4267 /wd4005 /wd4018 /wd4101 /wd4146 /wd4334 -D_CRT_SECURE_NO_WARNINGS /experimental:c11atomics")
 endif()
 
-add_library(SurrealVideo SHARED ${SURREALVIDEO_SOURCES})
+if(EMSCRIPTEN)
+	add_library(SurrealVideo STATIC ${SURREALVIDEO_SOURCES})
+else()
+	add_library(SurrealVideo SHARED ${SURREALVIDEO_SOURCES})
+endif()
 target_include_directories(SurrealVideo PRIVATE SurrealVideo)
 set_target_properties(SurrealVideo PROPERTIES CXX_STANDARD 20)
 set_target_properties(SurrealVideo PROPERTIES C_STANDARD 17)
@@ -1182,13 +1200,38 @@ add_executable(SurrealEngine WIN32 MACOSX_BUNDLE ${SURREALENGINE_SOURCES})
 target_link_libraries(SurrealEngine SurrealCommon ${SURREALCOMMON_LIBS})
 set_target_properties(SurrealEngine PROPERTIES CXX_STANDARD 20)
 
-add_executable(SurrealEditor WIN32 MACOSX_BUNDLE ${SURREALEDITOR_SOURCES})
-target_link_libraries(SurrealEditor SurrealCommon ${SURREALCOMMON_LIBS})
-set_target_properties(SurrealEditor PROPERTIES CXX_STANDARD 20)
+if(EMSCRIPTEN)
+	set_target_properties(SurrealEngine PROPERTIES SUFFIX ".js")
+	target_link_options(SurrealEngine PRIVATE
+		-sUSE_SDL=2
+		-lopenal
+		-sMIN_WEBGL_VERSION=2
+		-sMAX_WEBGL_VERSION=2
+		-sFULL_ES3=1
+		-sALLOW_MEMORY_GROWTH=1
+		-sINITIAL_MEMORY=256MB
+		-sMAXIMUM_MEMORY=4GB
+		-sSTACK_SIZE=16MB
+		-sFORCE_FILESYSTEM=1
+		-sENVIRONMENT=${SURREAL_WEB_ENVIRONMENT}
+		--profiling-funcs
+		"--embed-file=${CMAKE_BINARY_DIR}/SurrealEngine.pk3@/SurrealEngine.pk3")
+	if(SURREAL_WEB_ENVIRONMENT STREQUAL "node")
+		# Headless testing: the game folder named by SURREAL_GAME_DIR is mounted at /game
+		target_link_options(SurrealEngine PRIVATE
+			-lnodefs.js
+			-sEXIT_RUNTIME=1
+			"--pre-js=${CMAKE_CURRENT_SOURCE_DIR}/Web/node-pre.js")
+	endif()
+else()
+	add_executable(SurrealEditor WIN32 MACOSX_BUNDLE ${SURREALEDITOR_SOURCES})
+	target_link_libraries(SurrealEditor SurrealCommon ${SURREALCOMMON_LIBS})
+	set_target_properties(SurrealEditor PROPERTIES CXX_STANDARD 20)
 
-add_executable(SurrealDebugger ${SURREALDEBUGGER_SOURCES})
-target_link_libraries(SurrealDebugger SurrealCommon ${SURREALCOMMON_LIBS})
-set_target_properties(SurrealDebugger PROPERTIES CXX_STANDARD 20)
+	add_executable(SurrealDebugger ${SURREALDEBUGGER_SOURCES})
+	target_link_libraries(SurrealDebugger SurrealCommon ${SURREALCOMMON_LIBS})
+	set_target_properties(SurrealDebugger PROPERTIES CXX_STANDARD 20)
+endif()
 
 function( create_zip_source_groups FOLDER_NAME ZIP_DIR )
 	file(GLOB ZIP_SRCS ${ZIP_DIR}/*)
@@ -1224,6 +1267,21 @@ function( add_zip ZIP_NAME ZIP_DIR )
 
 endfunction()
 
+if(EMSCRIPTEN)
+
+# zipdir would be compiled to wasm along with everything else, so let CMake create the zip instead
+file(GLOB_RECURSE PK3_FILES RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}/Resources ${CMAKE_CURRENT_SOURCE_DIR}/Resources/*)
+file(GLOB_RECURSE PK3_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Resources/*)
+add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/SurrealEngine.pk3
+	COMMAND ${CMAKE_COMMAND} -E tar cf ${CMAKE_BINARY_DIR}/SurrealEngine.pk3 --format=zip -- ${PK3_FILES}
+	WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/Resources
+	DEPENDS ${PK3_DEPENDS})
+add_custom_target(Resources ALL DEPENDS ${CMAKE_BINARY_DIR}/SurrealEngine.pk3)
+add_dependencies(SurrealEngine Resources)
+set_property(TARGET SurrealEngine APPEND PROPERTY LINK_DEPENDS ${CMAKE_BINARY_DIR}/SurrealEngine.pk3)
+
+else()
+
 set(ZIPDIR_SOURCES
 	Tools/Zipdir/Zipdir.cpp
 	Tools/Zipdir/ZipWriter.cpp
@@ -1258,6 +1316,8 @@ add_zip(SurrealEngine.pk3 ${CMAKE_CURRENT_SOURCE_DIR}/Resources)
 
 add_dependencies(SurrealEngine Resources)
 add_dependencies(SurrealEditor Resources)
+
+endif()
 
 if(WIN32)
 	add_custom_command(TARGET SurrealEngine POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:OpenAL::OpenAL>" $<TARGET_FILE_DIR:SurrealEngine>)
@@ -1299,5 +1359,7 @@ if(MSVC)
 endif()
 
 install(TARGETS SurrealEngine RUNTIME DESTINATION bin BUNDLE DESTINATION app)
-install(TARGETS SurrealEditor RUNTIME DESTINATION bin BUNDLE DESTINATION app)
-install(TARGETS SurrealDebugger RUNTIME DESTINATION bin)
+if(NOT EMSCRIPTEN)
+	install(TARGETS SurrealEditor RUNTIME DESTINATION bin BUNDLE DESTINATION app)
+	install(TARGETS SurrealDebugger RUNTIME DESTINATION bin)
+endif()
