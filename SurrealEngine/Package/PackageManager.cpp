@@ -103,6 +103,7 @@
 #include "Packages/Engine/USurrealClient.h"
 #include "Packages/Engine/UViewport.h"
 #include "Packages/Engine/Actors/UActor.h"
+#include "Packages/Engine/Actors/UParticleFX.h"
 #include "Packages/Engine/Actors/UAnimationNotify.h"
 #include "Packages/Engine/Actors/UDecal.h"
 #include "Packages/Engine/Actors/UHUD.h"
@@ -246,6 +247,7 @@
 #include "Packages/UPak/UPathNodeIterator.h"
 #include "Packages/UPak/UPawnPathNodeIterator.h"
 #include "Native/NActor.h"
+#include "Native/NParticleFX.h"
 #include "Native/N227Emitter.h"
 #include "Native/N227Projector.h"
 #include "Native/NCanvas.h"
@@ -1112,6 +1114,8 @@ void PackageManager::RegisterFunctions()
 	}
 
 	NActor::RegisterFunctions();
+	if (launchInfo.IsHarryPotter2())
+		NParticleFX::RegisterFunctions();
 	NCanvas::RegisterFunctions();
 	NCommandlet::RegisterFunctions();
 	NConsole::RegisterFunctions();
@@ -1364,6 +1368,9 @@ void PackageManager::RegisterNativeClasses()
 		RegisterNativeClass<UPakPathNodeIterator>(upakPackage, "PathNodeIterator", "Actor");
 		RegisterNativeClass<UPakPawnPathNodeIterator>(upakPackage, "PawnPathNodeIterator", "PathNodeIterator");
 	}
+
+	if (launchInfo.IsHarryPotter2())
+		RegisterNativeClass<UParticleFX>(enginePackage, "ParticleFX", "Actor");
 
 	if (IsUnreal1_227())
 	{

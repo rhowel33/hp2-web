@@ -5,6 +5,8 @@
 #include "VisibleBrush.h"
 #include "VisibleMesh.h"
 #include "VisibleSprite.h"
+#include "VisibleParticles.h"
+#include "Packages/Engine/Actors/UParticleFX.h"
 #include "Packages/Engine/UViewport.h"
 #include "Packages/Engine/Actors/Pawn/UPawn.h"
 #include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
@@ -53,10 +55,20 @@ void VisibleActor::Process(VisibleFrame* frame, UActor* actor)
 	if (!behindView && actor == engine->CameraActor) // Hide CameraActor as if bOwnerNoSee was set for it
 		return;
 
+	EDrawType dt = (EDrawType)actor->DrawType();
+
+	// HP2 particle systems: the particles can be far from the actor's own bounds, so no bounds check
+	if (dt == DT_Particles && UObject::TryCast<UParticleFX>(actor))
+	{
+		Type = dt;
+		Actor = actor;
+		frame->Actors.push_back(*this);
+		return;
+	}
+
 	if (!frame->Clipper.IsAABBVisible(actor->BspInfo.BoundingBox))
 		return;
 
-	EDrawType dt = (EDrawType)actor->DrawType();
 	if (dt == DT_Mesh && actor->Mesh())
 	{
 		Type = dt;
@@ -88,7 +100,7 @@ void VisibleActor::DrawOpaque(VisibleFrame* frame)
 			frame->Translucents.emplace_back(*this, dot(v, v));
 		}
 	}
-	else if (Type == DT_Sprite || Type == DT_SpriteAnimOnce)
+	else if (Type == DT_Sprite || Type == DT_SpriteAnimOnce || Type == DT_Particles)
 	{
 		// Assume all sprites are translucent for now
 		vec3 v = Actor->Location() - frame->ViewLocation.xyz();
@@ -116,6 +128,11 @@ void VisibleActor::DrawTranslucent(VisibleFrame* frame)
 	{
 		VisibleSprite vissprite;
 		vissprite.Draw(frame, Actor);
+	}
+	else if (Type == DT_Particles)
+	{
+		VisibleParticles visparticles;
+		visparticles.Draw(frame, UObject::Cast<UParticleFX>(Actor));
 	}
 	else if (Type == DT_Brush)
 	{

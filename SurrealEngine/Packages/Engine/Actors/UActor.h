@@ -129,7 +129,8 @@ enum EDrawType
 	DT_RopeSprite,
 	DT_VerticalSprite,
 	DT_Terraform,
-	DT_SpriteAnimOnce
+	DT_SpriteAnimOnce,
+	DT_Particles // HP2
 };
 
 enum ERenderStyle

@@ -150,6 +150,8 @@ set(SURREALCOMMON_SOURCES
 	SurrealEngine/Render/VisiblePortal.cpp
 	SurrealEngine/Render/VisiblePortal.h
 	SurrealEngine/Render/VisibleSprite.cpp
+	SurrealEngine/Render/VisibleParticles.cpp
+	SurrealEngine/Render/VisibleParticles.h
 	SurrealEngine/Render/VisibleSprite.h
 	SurrealEngine/Render/VisibleTranslucent.h
 	SurrealEngine/Render/RenderSubsystem.cpp
@@ -197,6 +199,8 @@ set(SURREALCOMMON_SOURCES
 	SurrealEngine/Native/NScriptedTexture.h
 	SurrealEngine/Native/NObject.h
 	SurrealEngine/Native/NActor.cpp
+	SurrealEngine/Native/NParticleFX.cpp
+	SurrealEngine/Native/NParticleFX.h
 	SurrealEngine/Native/N227Emitter.h
 	SurrealEngine/Native/N227Emitter.cpp
 	SurrealEngine/Native/N227Projector.h
@@ -544,6 +548,8 @@ set(SURREALCOMMON_SOURCES
 	SurrealEngine/Packages/Engine/Actors/UActor_PhysSpider.cpp
 	SurrealEngine/Packages/Engine/Actors/UActor_PhysSwimming.cpp
 	SurrealEngine/Packages/Engine/Actors/UActor_PhysTrailer.cpp
+	SurrealEngine/Packages/Engine/Actors/UParticleFX.cpp
+	SurrealEngine/Packages/Engine/Actors/UParticleFX.h
 	SurrealEngine/Packages/Engine/Actors/UActor_PhysWalking.cpp
 	SurrealEngine/Packages/Engine/Actors/UActor_Render.cpp
 	SurrealEngine/Packages/Engine/Actors/UActor_Touch.cpp
