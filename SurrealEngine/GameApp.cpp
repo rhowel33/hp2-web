@@ -13,6 +13,7 @@
 #include <stdexcept>
 #include <iostream>
 #ifdef __EMSCRIPTEN__
+#include "Package/PackageManager.h"
 #include <emscripten.h>
 
 // The browser must get control back after every frame, so the engine is driven from its main loop
@@ -33,6 +34,21 @@ static void RunBrowserFrame(void* data)
 	{
 		emscripten_cancel_main_loop();
 		std::cerr << "Execution could not continue: " << e.what() << std::endl;
+	}
+}
+
+// The browser can close the page without warning, so the engine never gets to save its ini files on shutdown.
+// The page calls this when it is hidden, before it stores changed game files.
+extern "C" EMSCRIPTEN_KEEPALIVE void SurrealSaveConfig()
+{
+	try
+	{
+		if (engine && engine->packages)
+			engine->packages->SaveAllIniFiles();
+	}
+	catch (const std::exception& e)
+	{
+		std::cerr << "Could not save the ini files: " << e.what() << std::endl;
 	}
 }
 #endif

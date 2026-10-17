@@ -22,6 +22,8 @@ const contentTypes = {
 function listFiles(dir, prefix) {
 	let result = [];
 	for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+		if (entry.name.startsWith('.')) // Hidden files and folders such as .git
+			continue;
 		const relativePath = prefix ? prefix + '/' + entry.name : entry.name;
 		if (entry.isDirectory())
 			result = result.concat(listFiles(path.join(dir, entry.name), relativePath));

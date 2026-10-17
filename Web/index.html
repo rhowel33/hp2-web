@@ -12,11 +12,18 @@
 	#panel { max-width: 34rem; }
 	h1 { font-size: 1.4rem; margin: 0 0 .75rem; color: #fff; }
 	p { margin: 0 0 1rem; }
-	label.button { display: inline-block; padding: .6rem 1.2rem; border-radius: 6px; background: #6a3fb5; color: #fff; cursor: pointer; }
-	label.button[aria-disabled="true"] { opacity: .5; pointer-events: none; }
+	.buttons { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
+	.button { display: inline-block; padding: .6rem 1.2rem; border: 0; border-radius: 6px; font: inherit; background: #6a3fb5; color: #fff; cursor: pointer; }
+	.button.secondary { background: #2c2c38; }
+	.button[hidden] { display: none; }
+	.button[aria-disabled="true"] { opacity: .5; pointer-events: none; }
+	.link { padding: 0; border: 0; background: none; font: inherit; color: #9a8fd0; text-decoration: underline; cursor: pointer; }
+	.link[hidden] { display: none; }
 	#folder { display: none; }
 	#status { margin-top: 1rem; min-height: 1.5em; color: #aaa; }
 	#status.error { color: #f77; }
+	#capture-hint { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); padding: .4rem .9rem; border-radius: 6px; background: rgba(0, 0, 0, .75); color: #fff; pointer-events: none; }
+	#capture-hint[hidden] { display: none; }
 	#log { position: fixed; left: 0; right: 0; bottom: 0; max-height: 35vh; overflow: auto; margin: 0; padding: 8px; font: 12px/1.35 ui-monospace, monospace; white-space: pre-wrap; background: rgba(0, 0, 0, .8); color: #bbb; }
 	#log[hidden] { display: none; }
 	#log .error { color: #f77; }
@@ -24,12 +31,17 @@
 </head>
 <body>
 <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+<div id="capture-hint" hidden>Click the game to capture the mouse. Press Esc to release it.</div>
 <div id="overlay">
 	<div id="panel">
 		<h1>Harry Potter and the Chamber of Secrets on SurrealEngine</h1>
 		<p>Choose the folder you installed the PC game to: the one containing <code>System</code>, <code>Maps</code> and <code>Textures</code>.</p>
-		<p>Your game files are only loaded into this browser tab. They are not uploaded anywhere.</p>
-		<label class="button" id="choose" aria-disabled="true">Choose game folder<input type="file" id="folder" webkitdirectory multiple></label>
+		<p>Your game files stay on this computer. They are kept in this browser's storage for this site so you don't have to choose them again, and they are never uploaded.</p>
+		<div class="buttons">
+			<button class="button" id="play" hidden>Play</button>
+			<label class="button" id="choose" aria-disabled="true">Choose game folder<input type="file" id="folder" webkitdirectory multiple></label>
+			<button class="link" id="forget" hidden>Remove the stored game files</button>
+		</div>
 		<div id="status">Loading engine...</div>
 	</div>
 </div>
@@ -37,8 +49,11 @@
 <script>
 	const overlay = document.getElementById('overlay');
 	const statusLine = document.getElementById('status');
+	const playButton = document.getElementById('play');
 	const choose = document.getElementById('choose');
 	const folderInput = document.getElementById('folder');
+	const forgetButton = document.getElementById('forget');
+	const captureHint = document.getElementById('capture-hint');
 	const logPanel = document.getElementById('log');
 	const params = new URLSearchParams(location.search);
 	if (params.has('log'))
@@ -47,6 +62,12 @@
 	function setStatus(text, isError) {
 		statusLine.textContent = text;
 		statusLine.classList.toggle('error', !!isError);
+	}
+
+	function setBusy(busy) {
+		choose.setAttribute('aria-disabled', busy ? 'true' : 'false');
+		playButton.disabled = busy;
+		forgetButton.disabled = busy;
 	}
 
 	function log(text, isError) {
@@ -61,21 +82,86 @@
 		(isError ? console.error : console.log)(text);
 		if (isError && text.startsWith('Execution could not continue')) {
 			overlay.hidden = false;
+			captureHint.hidden = true;
 			setStatus(text, true);
 		}
 	}
+
+	function formatMB(bytes) {
+		return (bytes / (1024 * 1024)).toFixed(0) + ' MB';
+	}
+
+	// Game files kept in the origin private file system (OPFS), so the folder only has to be chosen once.
+	// The file list is written last, so an interrupted copy isn't mistaken for a complete one.
+	const store = {
+		available: !!(navigator.storage && navigator.storage.getDirectory && window.FileSystemFileHandle && 'createWritable' in FileSystemFileHandle.prototype),
+
+		async folder(create) {
+			const root = await navigator.storage.getDirectory();
+			return root.getDirectoryHandle('game', { create });
+		},
+
+		async fileHandle(relativePath, create) {
+			const parts = relativePath.split('/');
+			let dir = await this.folder(create);
+			for (const part of parts.slice(0, -1))
+				dir = await dir.getDirectoryHandle(part, { create });
+			return dir.getFileHandle(parts[parts.length - 1], { create });
+		},
+
+		async write(relativePath, data) {
+			const writable = await (await this.fileHandle(relativePath, true)).createWritable();
+			await writable.write(data);
+			await writable.close();
+		},
+
+		async read(relativePath) {
+			const file = await (await this.fileHandle(relativePath, false)).getFile();
+			return new Uint8Array(await file.arrayBuffer());
+		},
+
+		async fileList() {
+			if (!this.available)
+				return null;
+			try {
+				const root = await navigator.storage.getDirectory();
+				const file = await (await root.getFileHandle('game-files.json')).getFile();
+				return JSON.parse(await file.text());
+			} catch {
+				return null;
+			}
+		},
+
+		async setFileList(files) {
+			const root = await navigator.storage.getDirectory();
+			const writable = await (await root.getFileHandle('game-files.json', { create: true })).createWritable();
+			await writable.write(JSON.stringify(files));
+			await writable.close();
+		},
+
+		async clear() {
+			const root = await navigator.storage.getDirectory();
+			for (const name of ['game-files.json', 'game']) {
+				try { await root.removeEntry(name, { recursive: true }); } catch { }
+			}
+		}
+	};
 
 	var Module = {
 		canvas: document.getElementById('canvas'),
 		print: (text) => log(text, false),
 		printErr: (text) => log(text, true),
-		onRuntimeInitialized: () => {
-			if (params.has('dev'))
+		onMouseCaptureNeeded: (needed) => { captureHint.hidden = !needed; },
+		onRuntimeInitialized: async () => {
+			if (params.has('dev')) {
 				loadFromDevServer();
-			else {
-				choose.setAttribute('aria-disabled', 'false');
-				setStatus('');
+				return;
 			}
+			const files = await store.fileList();
+			playButton.hidden = !files;
+			forgetButton.hidden = !files;
+			setBusy(false);
+			setStatus(files ? 'The game files you chose before are stored in this browser.' : '');
 		}
 	};
 
@@ -85,34 +171,142 @@
 		Module.FS.writeFile(path, data, { canOwn: true });
 	}
 
-	function startGame() {
-		if (!Module.FS.analyzePath('/game/System/Game.exe').exists) {
-			setStatus('That folder doesn\'t look like Harry Potter and the Chamber of Secrets (there is no System/Game.exe).', true);
-			choose.setAttribute('aria-disabled', 'false');
-			return;
-		}
+	function isGameFolderLoaded() {
+		return Module.FS.analyzePath('/game/System/Game.exe').exists;
+	}
+
+	function startGame(persist) {
 		overlay.hidden = true;
 		Module.canvas.focus();
+		if (persist)
+			startSavingChanges();
 		Module.callMain(['--play', '--logstdout', '/game']);
 	}
 
-	function formatMB(bytes) {
-		return (bytes / (1024 * 1024)).toFixed(0) + ' MB';
+	// Copy files the game writes (saves, ini files) back to the store
+	function startSavingChanges() {
+		const seen = new Map();
+		function scan(dir, visit) {
+			for (const name of Module.FS.readdir(dir)) {
+				if (name === '.' || name === '..')
+					continue;
+				const path = dir + '/' + name;
+				const stat = Module.FS.stat(path);
+				if (Module.FS.isDir(stat.mode))
+					scan(path, visit);
+				else
+					visit(path, +stat.mtime);
+			}
+		}
+		scan('/game', (path, mtime) => seen.set(path, mtime));
+
+		let saving = false;
+		async function saveChanges() {
+			if (saving)
+				return;
+			saving = true;
+			try {
+				const changed = [];
+				scan('/game', (path, mtime) => { if (seen.get(path) !== mtime) changed.push([path, mtime]); });
+				for (const [path, mtime] of changed) {
+					await store.write(path.substring('/game/'.length), Module.FS.readFile(path));
+					seen.set(path, mtime);
+				}
+				if (changed.length) {
+					const files = await store.fileList() || [];
+					const known = new Set(files);
+					for (const [path] of changed)
+						known.add(path.substring('/game/'.length));
+					await store.setFileList(Array.from(known));
+				}
+			} catch (e) {
+				console.error('Could not store changed game files: ' + e);
+			}
+			saving = false;
+		}
+		setInterval(saveChanges, 5000);
+		document.addEventListener('visibilitychange', () => {
+			if (document.visibilityState === 'hidden') {
+				Module._SurrealSaveConfig();
+				saveChanges();
+			}
+		});
 	}
 
 	folderInput.addEventListener('change', async () => {
-		choose.setAttribute('aria-disabled', 'true');
-		const files = Array.from(folderInput.files);
-		const total = files.reduce((sum, file) => sum + file.size, 0);
+		setBusy(true);
+		// Skip hidden files and folders such as .git
+		const files = Array.from(folderInput.files)
+			.map((file) => ({ file, path: file.webkitRelativePath.split('/').slice(1).join('/') }))
+			.filter((entry) => !entry.path.split('/').some((part) => part.startsWith('.')));
+		if (!files.some((entry) => entry.path.toLowerCase() === 'system/game.exe')) {
+			setStatus('That folder doesn\'t look like Harry Potter and the Chamber of Secrets (there is no System/Game.exe).', true);
+			setBusy(false);
+			return;
+		}
+
+		let persist = store.available;
+		if (persist) {
+			await store.clear();
+			if (navigator.storage.persist)
+				navigator.storage.persist();
+		}
+
+		const total = files.reduce((sum, entry) => sum + entry.file.size, 0);
 		let loaded = 0;
-		for (const file of files) {
-			// Drop the name of the chosen folder itself
-			const relativePath = file.webkitRelativePath.split('/').slice(1).join('/');
-			writeGameFile(relativePath, new Uint8Array(await file.arrayBuffer()));
-			loaded += file.size;
+		for (const entry of files) {
+			const data = new Uint8Array(await entry.file.arrayBuffer());
+			if (persist) {
+				try {
+					await store.write(entry.path, data);
+				} catch (e) {
+					console.error('Could not store game files, they will have to be chosen again next time: ' + e);
+					persist = false;
+					await store.clear();
+				}
+			}
+			writeGameFile(entry.path, data);
+			loaded += entry.file.size;
 			setStatus('Reading game files: ' + formatMB(loaded) + ' of ' + formatMB(total));
 		}
-		startGame();
+		if (persist)
+			await store.setFileList(files.map((entry) => entry.path));
+		startGame(persist);
+	});
+
+	playButton.addEventListener('click', async () => {
+		setBusy(true);
+		const files = await store.fileList();
+		let loaded = 0;
+		const queue = files.slice();
+		try {
+			await Promise.all(Array.from({ length: 8 }, async () => {
+				while (queue.length) {
+					const relativePath = queue.shift();
+					writeGameFile(relativePath, await store.read(relativePath));
+					setStatus('Loading game files: ' + (++loaded) + ' of ' + files.length);
+				}
+			}));
+		} catch (e) {
+			setStatus('The stored game files could not be read (' + e.message + '). Please choose the game folder again.', true);
+			setBusy(false);
+			return;
+		}
+		if (!isGameFolderLoaded()) {
+			setStatus('The stored game files are incomplete. Please choose the game folder again.', true);
+			setBusy(false);
+			return;
+		}
+		startGame(true);
+	});
+
+	forgetButton.addEventListener('click', async () => {
+		setBusy(true);
+		await store.clear();
+		playButton.hidden = true;
+		forgetButton.hidden = true;
+		setStatus('The stored game files were removed from this browser.');
+		setBusy(false);
 	});
 
 	// Development only: devserver.mjs serves a local game folder at game/
@@ -129,7 +323,7 @@
 			}
 		}
 		await Promise.all(Array.from({ length: 6 }, worker));
-		startGame();
+		startGame(false);
 	}
 </script>
 <script async src="SurrealEngine.js"></script>
