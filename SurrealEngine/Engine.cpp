@@ -289,6 +289,10 @@ void Engine::RunFrame()
 			SaveGameInfo.SaveGameDescription.clear();
 		}
 
+		// HP2 scripts queue saves (PlayerPawn.SaveGame sets bQueuedToSaveGame) for the end of the level tick
+		if (LaunchInfo.IsHarryPotter2())
+			SaveHarryPotter2GameIfQueued();
+
 		// Check if there is a new map to load
 		if (!LevelInfo->NextURL().empty())
 		{
@@ -679,6 +683,121 @@ void Engine::SaveScreenshot(const std::string& filename)
 	memcpy(file.data() + 54, pixels.data(), imageSize);
 	File::write_all_bytes(filename, file.data(), file.size());
 	LogMessage("Saved screenshot " + filename + " (" + std::to_string(width) + "x" + std::to_string(height) + ")");
+}
+
+void Engine::SaveThumbnail(const std::string& filename, int thumbWidth, int thumbHeight)
+{
+	int width = window->GetNativePixelWidth();
+	int height = window->GetNativePixelHeight();
+	if (width <= 0 || height <= 0 || thumbWidth <= 0 || thumbHeight <= 0)
+		return;
+
+	Array<TextureColor> pixels;
+	pixels.resize((size_t)width * height);
+	window->GetRenderDevice()->ReadPixels(pixels.data());
+
+	// Only the part of the screen the game is shown in (HP2 is pillarboxed to 4:3)
+	int srcX = 0, srcY = 0, srcWidth = width, srcHeight = height;
+	if (LaunchInfo.IsHarryPotter2())
+	{
+		if (height * 4 / 3 <= width)
+		{
+			srcWidth = height * 4 / 3;
+			srcX = (width - srcWidth) / 2;
+		}
+		else
+		{
+			srcHeight = width * 3 / 4;
+			srcY = (height - srcHeight) / 2;
+		}
+	}
+
+	// Box filter down to the thumbnail size, written as a 24-bit bottom-up BMP
+	int rowSize = (thumbWidth * 3 + 3) & ~3;
+	Array<uint8_t> file;
+	file.resize(54 + (size_t)rowSize * thumbHeight);
+	uint8_t* header = file.data();
+	auto put32 = [&](int offset, uint32_t value) { memcpy(header + offset, &value, 4); };
+	auto put16 = [&](int offset, uint16_t value) { memcpy(header + offset, &value, 2); };
+	header[0] = 'B';
+	header[1] = 'M';
+	put32(2, (uint32_t)file.size());
+	put32(10, 54);
+	put32(14, 40);
+	put32(18, (uint32_t)thumbWidth);
+	put32(22, (uint32_t)thumbHeight);
+	put16(26, 1);
+	put16(28, 24);
+	put32(34, (uint32_t)rowSize * thumbHeight);
+
+	for (int ty = 0; ty < thumbHeight; ty++)
+	{
+		int y0 = srcY + ty * srcHeight / thumbHeight;
+		int y1 = std::max(srcY + (ty + 1) * srcHeight / thumbHeight, y0 + 1);
+		uint8_t* row = file.data() + 54 + (size_t)rowSize * (thumbHeight - 1 - ty);
+		for (int tx = 0; tx < thumbWidth; tx++)
+		{
+			int x0 = srcX + tx * srcWidth / thumbWidth;
+			int x1 = std::max(srcX + (tx + 1) * srcWidth / thumbWidth, x0 + 1);
+			uint32_t sum[3] = {};
+			uint32_t count = 0;
+			for (int y = y0; y < y1 && y < height; y++)
+			{
+				for (int x = x0; x < x1 && x < width; x++)
+				{
+					// BGRA, like the screenshot command
+					const uint8_t* p = reinterpret_cast<const uint8_t*>(&pixels[(size_t)y * width + x]);
+					sum[0] += p[0];
+					sum[1] += p[1];
+					sum[2] += p[2];
+					count++;
+				}
+			}
+			for (int c = 0; c < 3; c++)
+				row[tx * 3 + c] = (uint8_t)(count ? sum[c] / count : 0);
+		}
+	}
+	File::write_all_bytes(filename, file.data(), file.size());
+}
+
+std::string Engine::GetSaveMapNameKey(int slotNum) const
+{
+	// Every HP2 slot folder holds a Save0, so tell them apart by the folder
+	std::string key = "MapName" + std::to_string(slotNum);
+	if (LaunchInfo.IsHarryPotter2())
+		key = packages->GetSaveFolderPath().filename().string() + "." + key;
+	return key;
+}
+
+void Engine::SaveHarryPotter2GameIfQueued()
+{
+	UPlayerPawn* player = viewport ? viewport->Actor() : nullptr;
+	if (!player || !Level || !player->HasProperty("bQueuedToSaveGame") || player->GetPropertyAsString("bQueuedToSaveGame") != "True")
+		return;
+
+	// Like the original UGameEngine::SaveGame: PreSaveGame on all actors, save the level as Save0.usa in the slot
+	// folder plus a Save0.bmp thumbnail for the front end's load page, then PostSaveGame (harry turns the loading
+	// screen off in it).
+	player->SetPropertyFromString("bQueuedToSaveGame", "False");
+
+	Array<UActor*> actors = Level->Actors;
+	for (UActor* actor : actors)
+	{
+		if (actor && !actor->bDeleteMe())
+			CallEvent(actor, "PreSaveGame");
+	}
+
+	SaveGameToSlot(0, "");
+	if (window)
+		SaveThumbnail((packages->GetSaveFolderPath() / "Save0.bmp").string(), 160, 120);
+	LogMessage("Saved game to " + (packages->GetSaveFolderPath() / ("Save0." + packages->GetSaveExtension())).string());
+
+	actors = Level->Actors;
+	for (UActor* actor : actors)
+	{
+		if (actor && !actor->bDeleteMe())
+			CallEvent(actor, "PostSaveGame");
+	}
 }
 
 UObject* Engine::GetHarryPotter2MenuBook()
@@ -1092,7 +1211,7 @@ void Engine::LoadFromSaveFile(const UnrealURL& url)
 
 	// LevelInfo->URL is not serialized, so it is
 	// never restored by loading the save package and must be rebuilt
-	std::string realMapName = packages->GetIniValue("user", "SaveGame", "MapName" + std::to_string(slotNum));
+	std::string realMapName = packages->GetIniValue("user", "SaveGame", GetSaveMapNameKey(slotNum));
 	if (realMapName.empty())
 		realMapName = LevelPackage->GetPackageName().ToString();
 	LevelInfo->URL = UnrealURL(realMapName);
@@ -1156,7 +1275,7 @@ void Engine::SaveGameToSlot(int32_t slotNum, const std::string& saveDescription)
 	// First and foremost ensure the Save folder exists
 	const auto saveFolderPath = packages->GetSaveFolderPath();
 	if (!fs::exists(saveFolderPath))
-		fs::create_directory(saveFolderPath);
+		fs::create_directories(saveFolderPath); // HP2's slot folders are Save\Slot<n>
 
 	if (packages->IsDeusEx())
 	{
@@ -1194,7 +1313,7 @@ void Engine::SaveGameToSlot(int32_t slotNum, const std::string& saveDescription)
 
 		// The save package is later reloaded by its slot filename ("SaveN"), not by the original
 		// map name, so record the real map name here for LoadFromSaveFile() to recover.
-		packages->SetIniValue("user", "SaveGame", "MapName" + std::to_string(slotNum), Level->package->GetPackageName().ToString());
+		packages->SetIniValue("user", "SaveGame", GetSaveMapNameKey(slotNum), Level->package->GetPackageName().ToString());
 	}
 }
 
@@ -1557,6 +1676,13 @@ std::string Engine::ConsoleCommand(UObject* context, const std::string& commandl
 		}
 		catch (...)
 		{
+			return {};
+		}
+
+		if (LaunchInfo.IsHarryPotter2() && viewport->Actor() && viewport->Actor()->HasProperty("bQueuedToSaveGame"))
+		{
+			// Same as PlayerPawn.SaveGame(). HP2 saves always go to Save0 in the current slot folder.
+			viewport->Actor()->SetPropertyFromString("bQueuedToSaveGame", "True");
 			return {};
 		}
 

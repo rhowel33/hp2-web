@@ -1,6 +1,8 @@
 
 #include "Precomp.h"
 #include "UActor.h"
+#include "Package/PackageManager.h"
+#include "Utils/File.h"
 #include "Packages/Core/UClass.h"
 #include "Packages/Engine/UViewport.h"
 #include "Packages/Engine/Actors/USpawnNotify.h"
@@ -334,16 +336,55 @@ bool UActor::LoadObjectAsFile(const std::string& dir, UObject* object)
 	return false;
 }
 
+// HP2 writes a GameSaveInfo (level name and nearest save point) next to each save as "GameSaveInfo0". Only
+// LoadGameSaveInfo reads it back, so it is stored as a plain property list in the slot folder.
 bool UActor::SaveGameSaveInfo(const std::string& dir, UObject* object)
 {
-	LogUnimplemented("Actor.SaveGameSaveInfo");
-	return false;
+	if (!object || dir.empty())
+		return false;
+
+	try
+	{
+		fs::path folder = engine->packages->GetSaveFolderPath();
+		fs::create_directories(folder);
+		std::string text;
+		for (UProperty* prop : object->GetAllProperties())
+			text += prop->Name.ToString() + "=" + object->GetPropertyAsString(prop->Name) + "\r\n";
+		File::write_all_text((folder / convert_path_separators(dir + ".txt")).string(), text);
+		return true;
+	}
+	catch (const std::exception& e)
+	{
+		LogMessage("SaveGameSaveInfo failed: " + std::string(e.what()));
+		return false;
+	}
 }
 
 bool UActor::LoadGameSaveInfo(const std::string& dir, UObject* object)
 {
-	LogUnimplemented("Actor.LoadGameSaveInfo");
-	return false;
+	if (!object || dir.empty())
+		return false;
+
+	try
+	{
+		fs::path filename = engine->packages->GetSaveFolderPath() / convert_path_separators(dir + ".txt");
+		if (!fs::exists(filename))
+			return false;
+		for (std::string line : File::read_all_lines(filename.string()))
+		{
+			if (!line.empty() && line.back() == '\r')
+				line.pop_back();
+			size_t pos = line.find('=');
+			if (pos != std::string::npos && object->HasProperty(line.substr(0, pos)))
+				object->SetPropertyFromString(line.substr(0, pos), line.substr(pos + 1));
+		}
+		return true;
+	}
+	catch (const std::exception& e)
+	{
+		LogMessage("LoadGameSaveInfo failed: " + std::string(e.what()));
+		return false;
+	}
 }
 
 bool UActor::IsOSVer2kOrXP()

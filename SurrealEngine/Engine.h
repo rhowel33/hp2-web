@@ -253,6 +253,9 @@ private:
 	void RunHarryPotter2FrontEnd();
 	void StartHarryPotter2Game();
 	void SaveScreenshot(const std::string& filename);
+	void SaveThumbnail(const std::string& filename, int width, int height);
+	void SaveHarryPotter2GameIfQueued();
+	std::string GetSaveMapNameKey(int slotNum) const;
 	void GetLevelInfoObject();
 	void GetLevelObject();
 	void LinkActorsToLevel();

@@ -1198,8 +1198,8 @@ void NActor::TraceTexture(UObject* Self, const vec3& TraceEnd, const vec3& Trace
 
 void NActor::SaveGameExists(UObject* Self, BitfieldBool& ReturnValue)
 {
-	LogUnimplemented("Actor.SaveGameExists");
-	ReturnValue = false;
+	// HP2: the current slot folder has a save (always Save0)
+	ReturnValue = fs::exists(engine->packages->GetSaveFolderPath() / ("Save0." + engine->packages->GetSaveExtension()));
 }
 
 void NActor::PlayMusic(UObject* Self, const std::string& Song, float FadeInTime, int& ReturnValue)
