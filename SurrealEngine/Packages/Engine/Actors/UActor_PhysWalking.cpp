@@ -1,6 +1,7 @@
 
 #include "Precomp.h"
 #include "UActor.h"
+#include "Math/coords.h"
 #include "VM/ScriptCall.h"
 #include "Packages/Engine/Actors/Decoration/UDecoration.h"
 #include "Packages/Engine/Actors/Info/ULevelInfo.h"
@@ -118,79 +119,114 @@ void UActor::TickLadder(float elapsed)
 		LadderMode = false;
 }
 
-bool UActor::TryHP2Mount(UPawn* pawn, const CollisionHit& hit)
+// HP2's APawn::Mount, called from the walking (stepUp) and falling physics when a pawn hits a wall. A wall can be
+// climbed when its surface has poly flag 0x1000 (UE1's PF_BigWavy, which HP2 uses to mark climbable surfaces), the
+// pawn faces it, and there is a ledge at most MaxMountHeight up that it can rise to and then move over.
+const uint32_t PF_HP2Mountable = 0x00001000;
+
+uint32_t UActor::GetHitSurfaceFlags(const CollisionHit& hit)
 {
-	// HP2's walking and falling physics climbed onto ledges higher than a step but lower than Pawn.MaxMountHeight:
-	// it found the spot on top and called the Mount(Delta) event. harry then plays a climb anim that moves him.
-	static PropertyDataOffset mountOffset = pawn->GetPropertyDataOffset("MaxMountHeight");
-	if (mountOffset.DataOffset == ~(size_t)0 || hit.Actor)
-		return false;
-	float maxMount = pawn->Value<float>(mountOffset);
-	if (maxMount <= pawn->MaxStepHeight())
-		return false;
+	UModel* model = hit.Actor ? hit.Actor->Brush() : XLevel()->Model;
+	if (!model || !hit.Node || model->Nodes.empty())
+		return 0;
+	if (hit.Node < &model->Nodes.front() || hit.Node > &model->Nodes.back())
+		return 0;
 
-	// Only when pushing into the wall
-	vec3 push = pawn->Acceleration();
-	push.z = 0.0f;
-	vec3 into = -hit.Normal;
-	into.z = 0.0f;
-	if (dot(push, push) < 1.0f || dot(into, into) < 0.01f)
-		return false;
-	into = normalize(into);
-	if (dot(normalize(push), into) < 0.5f)
-		return false;
+	auto surfaceFlags = [&](const BspNode* node) -> uint32_t
+	{
+		return node->Surf >= 0 && node->Surf < (int)model->Surfaces.size() ? model->Surfaces[node->Surf].PolyFlags : 0;
+	};
 
-	vec3 delta;
-	if (!FindHP2Ledge(pawn, Location(), into, delta))
-		return false;
-
-	CallEvent(pawn, "Mount", { ExpressionValue::VectorValue(delta) });
-	return true;
+	// The hit names the node whose collision hull was touched; prefer the surface of the hull plane that was hit
+	uint32_t flags = surfaceFlags(hit.Node);
+	if (hit.Node->CollisionBound >= 0 && hit.Node->CollisionBound < (int)model->LeafHulls.size())
+	{
+		const int32_t* hullIndexList = &model->LeafHulls[hit.Node->CollisionBound];
+		for (int i = 0; hullIndexList[i] >= 0; i++)
+		{
+			int32_t hullIndex = hullIndexList[i];
+			bool flip = (hullIndex & 0x4000'0000) != 0;
+			hullIndex &= ~0x4000'0000;
+			if (hullIndex < 0 || hullIndex >= (int)model->Nodes.size())
+				continue;
+			const BspNode& planeNode = model->Nodes[hullIndex];
+			vec3 normal(planeNode.PlaneX, planeNode.PlaneY, planeNode.PlaneZ);
+			if (flip)
+				normal = -normal;
+			if (dot(normal, hit.Normal) > 0.99f)
+				return surfaceFlags(&planeNode) | (flags & PF_HP2Mountable);
+		}
+	}
+	return flags;
 }
 
-bool UActor::FindHP2Ledge(UPawn* pawn, const vec3& start, vec3 into, vec3& delta)
+bool UActor::FindHP2Mount(UPawn* pawn, const vec3& location, const Rotator& rotation, const CollisionHit& wallHit, vec3& delta)
 {
 	static PropertyDataOffset mountOffset = pawn->GetPropertyDataOffset("MaxMountHeight");
 	if (mountOffset.DataOffset == ~(size_t)0)
 		return false;
 	float maxMount = pawn->Value<float>(mountOffset);
-	into.z = 0.0f;
-	if (dot(into, into) < 0.01f)
+	if (maxMount <= 0.0f || wallHit.Normal.z <= -0.1f || wallHit.Normal.z >= 0.7f)
 		return false;
-	into = normalize(into);
 
+	// Facing the wall
+	vec3 forward, right, up;
+	Coords::Rotation(rotation).GetAxes(forward, right, up);
+	if (dot(forward, wallHit.Normal) >= 0.0f)
+		return false;
+
+	if ((GetHitSurfaceFlags(wallHit) & PF_HP2Mountable) == 0)
+		return false;
+
+	vec3 into(-wallHit.Normal.x, -wallHit.Normal.y, 0.0f);
+	if (dot(into, into) >= 1e-8f)
+		into = normalize(into);
+
+	// The traces only see the level and movers
 	float radius = CollisionRadius();
 	float height = CollisionHeight();
 	auto firstHit = [&](const vec3& from, const vec3& to) -> CollisionHit
 	{
-		CollisionHitList hits = XLevel()->Collision.Trace(from, to, height, radius, false, true, false);
-		return hits.empty() ? CollisionHit() : hits.front();
+		for (const CollisionHit& hit : XLevel()->Collision.Trace(from, to, height, radius, true, true, false))
+		{
+			if (!hit.Actor || (hit.Actor->Brush() && hit.Actor != pawn))
+				return hit;
+		}
+		return CollisionHit();
 	};
 
-	// Room above, room over the top of the ledge, then the ledge's top surface
-	vec3 top = start + vec3(0.0f, 0.0f, maxMount);
-	CollisionHit up = firstHit(start, top);
-	vec3 raised = start + (top - start) * std::max(up.Fraction - 0.01f, 0.0f);
-	float rise = raised.z - start.z;
-	if (rise <= pawn->MaxStepHeight())
+	// Down from MaxMountHeight above a spot two radii into the wall, onto the top of the ledge
+	vec3 vertical(0.0f, 0.0f, maxMount);
+	vec3 from = location + vertical + into * (maxMount * wallHit.Normal.z + radius * 2.0f);
+	vec3 to = location + into * (radius * 2.0f);
+	CollisionHit top = firstHit(from, to);
+	if (top.Fraction >= 1.0f)
+		return false;
+	vec3 ledge = from + (to - from) * top.Fraction;
+
+	float minClimb = Physics() == PHYS_Falling ? 0.0f : pawn->MaxStepHeight();
+	if (ledge.z - location.z < minClimb)
 		return false;
 
-	vec3 over = raised + into * (radius + 8.0f);
-	CollisionHit forward = firstHit(raised, over);
-	if (forward.Fraction < 1.0f)
+	// Room to rise straight up to the ledge, then to move over onto it
+	vec3 raised(location.x, location.y, ledge.z + 2.0f);
+	vec3 onLedge(ledge.x, ledge.y, ledge.z + 2.0f);
+	if (firstHit(location, raised).Fraction < 1.0f || firstHit(raised, onLedge).Fraction < 1.0f)
 		return false;
 
-	vec3 bottom = over - vec3(0.0f, 0.0f, rise);
-	CollisionHit down = firstHit(over, bottom);
-	if (down.Fraction >= 1.0f || down.Normal.z < 0.7f)
+	delta = onLedge - location;
+	return true;
+}
+
+bool UActor::TryHP2Mount(UPawn* pawn, const CollisionHit& hit)
+{
+	vec3 delta;
+	if (!FindHP2Mount(pawn, Location(), Rotation(), hit, delta))
 		return false;
 
-	vec3 landing = over + (bottom - over) * down.Fraction + vec3(0.0f, 0.0f, 1.0f);
-	float climb = landing.z - start.z;
-	if (climb <= pawn->MaxStepHeight() || climb > maxMount)
-		return false;
-
-	delta = landing - start;
+	// Stand on what we climb (harry's Mount stores Base as MountBase, so he rides movers up)
+	SetBase(hit.Actor ? hit.Actor : Level(), true);
+	CallEvent(pawn, "Mount", { ExpressionValue::VectorValue(delta) });
 	return true;
 }
 

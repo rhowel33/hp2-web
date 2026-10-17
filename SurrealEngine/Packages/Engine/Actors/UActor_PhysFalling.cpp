@@ -88,7 +88,7 @@ void UActor::TickFalling(float elapsed)
 		if (hit.Fraction < 1.0f)
 		{
 			// HP2: catching a ledge while jumping
-			if (engine->LaunchInfo.IsHarryPotter2() && hit.Normal.z < 0.2f && hit.Normal.z > -0.2f)
+			if (engine->LaunchInfo.IsHarryPotter2() && hit.Normal.z <= 0.7f)
 			{
 				UPawn* pawn = UObject::TryCast<UPawn>(this);
 				if (pawn && TryHP2Mount(pawn, hit))

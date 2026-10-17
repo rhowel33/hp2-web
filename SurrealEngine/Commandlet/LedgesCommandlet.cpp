@@ -66,7 +66,8 @@ void LedgesCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 					continue;
 				vec3 at = start + (end - start) * std::max(wall.Fraction - 0.02f, 0.0f);
 				vec3 delta;
-				if (pawn->FindHP2Ledge(pawn, at, -wall.Normal, delta))
+				Rotator facing(0, (int)(std::atan2(-wall.Normal.y, -wall.Normal.x) * 32768.0f / 3.14159265f), 0);
+				if (pawn->FindHP2Mount(pawn, at, facing, wall, delta))
 				{
 					int yaw = (int)(std::atan2(-wall.Normal.y, -wall.Normal.x) * 32768.0f / 3.14159265f) & 0xffff;
 					console->WriteOutput("Location=(X=" + std::to_string(at.x) + ",Y=" + std::to_string(at.y) + ",Z=" + std::to_string(at.z) +
