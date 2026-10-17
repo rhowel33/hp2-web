@@ -769,6 +769,59 @@ void Engine::StartHarryPotter2Game()
 		ClientTravel("?load=0", ETravelType::TRAVEL_Absolute, false);
 }
 
+std::string Engine::GetHarryPotter2GameState()
+{
+	// The player's harry once logged in, otherwise the harry placed in the level
+	if (viewport->Actor() && viewport->Actor()->HasProperty("CurrentGameState"))
+		return *static_cast<std::string*>(viewport->Actor()->GetProperty("CurrentGameState"));
+	for (UActor* actor : Level->Actors)
+	{
+		if (actor && actor->HasProperty("CurrentGameState"))
+			return *static_cast<std::string*>(actor->GetProperty("CurrentGameState"));
+	}
+	return {};
+}
+
+void Engine::ScreenActorsByGameState(const std::string& gameState)
+{
+	// HP2's native ULevelBase::ScreenActorsByGameState set Actor.bInCurrentGameState: an actor whose Group lists game
+	// states (GSTATEnnn tokens, e.g. "None,GSTATE000") only exists in those, and ExcludeGameStates removes it from the
+	// states it lists. This is how a level's cutscenes and characters are picked for the current point in the story.
+	auto upper = [](std::string text) { for (char& c : text) c = (char)std::toupper((unsigned char)c); return text; };
+	std::string current = upper(gameState);
+	bool screen = !current.empty() && current != "NONE";
+
+	for (UActor* actor : Level->Actors)
+	{
+		if (!actor || !actor->HasProperty("bInCurrentGameState"))
+			continue;
+
+		bool inState = true;
+		if (screen)
+		{
+			std::string group = upper(static_cast<NameString*>(actor->GetProperty("Group"))->ToString());
+			bool listsStates = false, listed = false;
+			size_t start = 0;
+			while (start <= group.size())
+			{
+				size_t end = std::min(group.find(',', start), group.size());
+				std::string token = group.substr(start, end - start);
+				if (token.rfind("GSTATE", 0) == 0)
+				{
+					listsStates = true;
+					listed = listed || token == current;
+				}
+				start = end + 1;
+			}
+			inState = !listsStates || listed;
+
+			if (upper(*static_cast<std::string*>(actor->GetProperty("ExcludeGameStates"))).find(current) != std::string::npos)
+				inState = false;
+		}
+		actor->SetPropertyFromString("bInCurrentGameState", inState ? "True" : "False");
+	}
+}
+
 void Engine::HarryPotter2LevelLoadDone()
 {
 	// The original HP2 engine called FEBook.OnLevelLoadDone after loading a map (no script calls it).
@@ -976,6 +1029,9 @@ void Engine::LoadMap(const UnrealURL& url, const std::map<std::string, std::stri
 			Exception::Throw("InitGame failed: " + error);
 
 		// Note: the events may spawn actors. We can't use iterators here.
+		if (LaunchInfo.IsHarryPotter2())
+			ScreenActorsByGameState(GetHarryPotter2GameState());
+
 		for (size_t i = 0; i < loadActorCount; i++) { if (Level->Actors[i]) CallEvent(Level->Actors[i], EventName::PreBeginPlay); }
 		for (size_t i = 0; i < loadActorCount; i++) { if (Level->Actors[i]) CallEvent(Level->Actors[i], EventName::BeginPlay); }
 		for (size_t i = 0; i < loadActorCount; i++) { if (Level->Actors[i]) CallEvent(Level->Actors[i], EventName::PostBeginPlay); }
@@ -1248,6 +1304,17 @@ void Engine::LoginPlayer()
 
 	CallEvent(pawn, EventName::TravelPostAccept);
 	CallEvent(LevelInfo->Game(), EventName::PostLogin, { ExpressionValue::ObjectValue(pawn) });
+
+	if (LaunchInfo.IsHarryPotter2())
+	{
+		// HP2's game state travels with the player (PlayerPawn.CurrentGameState), so screen again now that it has arrived
+		ScreenActorsByGameState(GetHarryPotter2GameState());
+		for (UActor* actor : Level->Actors)
+		{
+			if (actor)
+				CallEvent(actor, "OnResolveGameState");
+		}
+	}
 
 	if (render)
 	render->OnMapLoaded();

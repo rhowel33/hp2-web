@@ -1,6 +1,7 @@
 
 #include "Precomp.h"
 #include "Frame.h"
+#include "Utils/StrTools.h"
 #include "Bytecode.h"
 #include "ExpressionEvaluator.h"
 #include "NativeFunc.h"
@@ -682,7 +683,12 @@ void Frame::ProcessSwitch(const ExpressionValue& condition)
 		{
 			//ExpressionValue casevalue = ExpressionEvaluator::Eval(caseexpr->Value, Object, Object, Variables).Value;
 			ExpressionValue casevalue = RunExpr(caseexpr->Value, Object, Object, Variables).Value;
-			if (condition.IsEqual(casevalue))
+			// UE1 compares string cases with FString::operator==, which ignores case (unlike the script == operator).
+			// HP2's cutscene parser relies on it: "switch (Command) case 'SLEEP':" with lowercase commands.
+			bool matched = condition.GetType() == ExpressionValueType::ValueString ?
+				StrTools::equals_ignore_case(condition.ToString(), casevalue.ToString()) :
+				condition.IsEqual(casevalue);
+			if (matched)
 				break;
 			else
 				StatementIndex = Func->Code->FindStatementIndex(caseexpr->NextOffset);
