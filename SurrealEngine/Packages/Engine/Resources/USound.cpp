@@ -54,9 +54,23 @@ void USound::GetSound()
 	{
 		source = AudioSource::CreateMp3(Data);
 	}
+	else if (Format == "XA" && engine->LaunchInfo.IsHarryPotter2())
+	{
+		// EA XA ADPCM. HP2Header has the sample count at offset 8, channels at 16 and the sample rate at 20
+		uint32_t sampleCount, headerChannels, sampleRate;
+		memcpy(&sampleCount, HP2Header + 8, sizeof(uint32_t));
+		memcpy(&headerChannels, HP2Header + 16, sizeof(uint32_t));
+		memcpy(&sampleRate, HP2Header + 20, sizeof(uint32_t));
+		if (headerChannels != 1 || sampleRate == 0)
+		{
+			LogUnimplemented("XA sound with " + std::to_string(headerChannels) + " channels at " + std::to_string(sampleRate) + " Hz");
+			return;
+		}
+		source = AudioSource::CreateEAXA(Data, sampleCount, sampleRate);
+	}
 	else
 	{
-		// To do: HP2 stores most of its sounds as "XA" (see HP2Header). Stay silent rather than abort the game.
+		// Stay silent rather than abort the game
 		LogUnimplemented("Sound format " + Format.ToString());
 		return;
 	}

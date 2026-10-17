@@ -488,6 +488,90 @@ public:
 	openmpt::module* module;
 };
 
+// EA XA ADPCM, as used by Harry Potter and the Chamber of Secrets.
+// Mono 15 byte blocks: a header byte (coefficient pair in the high nibble, shift in the low nibble)
+// followed by 28 four bit samples, high nibble first. The predictor history carries over between blocks.
+class EAXAAudioSource : public AudioSource
+{
+public:
+	EAXAAudioSource(Array<uint8_t> data, int sampleCount, int frequency) : data(std::move(data)), sampleCount(sampleCount), frequency(frequency)
+	{
+	}
+
+	int GetFrequency() override
+	{
+		return frequency;
+	}
+
+	int GetChannels() override
+	{
+		return 1;
+	}
+
+	int GetSamples() override
+	{
+		return sampleCount;
+	}
+
+	void SeekToSample(uint64_t position) override
+	{
+		// The predictor depends on all earlier samples, so decode from the start
+		pos = 0;
+		history1 = 0;
+		history2 = 0;
+		while (pos < position && pos < (uint64_t)sampleCount)
+		{
+			float dummy;
+			ReadSamples(&dummy, 1);
+		}
+	}
+
+	size_t ReadSamples(float* output, size_t samples) override
+	{
+		static const int coefficients[4][2] = { { 0, 0 }, { 240, 0 }, { 460, -208 }, { 392, -220 } };
+
+		size_t count = 0;
+		while (count < samples && pos < (uint64_t)sampleCount)
+		{
+			size_t blockOffset = (size_t)(pos / 28) * 15;
+			if (blockOffset + 15 > data.size())
+				break;
+
+			const uint8_t* block = data.data() + blockOffset;
+			int coefIndex = block[0] >> 4;
+			if (coefIndex > 3) // Not used by valid data
+				coefIndex = 0;
+			int coef1 = coefficients[coefIndex][0];
+			int coef2 = coefficients[coefIndex][1];
+			int shift = (block[0] & 0x0f) + 8;
+
+			int index = (int)(pos % 28);
+			int nibble = (index & 1) ? (block[1 + index / 2] & 0x0f) : (block[1 + index / 2] >> 4);
+			int sample = (int32_t)((uint32_t)nibble << 28) >> shift;
+			sample = (sample + coef1 * history1 + coef2 * history2 + 128) >> 8;
+			sample = std::clamp(sample, -32768, 32767);
+			history2 = history1;
+			history1 = sample;
+
+			output[count++] = sample * (1.0f / 32768.0f);
+			pos++;
+		}
+		return count;
+	}
+
+	Array<uint8_t> data;
+	int sampleCount = 0;
+	int frequency = 0;
+	uint64_t pos = 0;
+	int history1 = 0;
+	int history2 = 0;
+};
+
+std::unique_ptr<AudioSource> AudioSource::CreateEAXA(Array<uint8_t> data, int sampleCount, int frequency)
+{
+	return std::make_unique<EAXAAudioSource>(std::move(data), sampleCount, frequency);
+}
+
 std::unique_ptr<AudioSource> AudioSource::CreateMp3(Array<uint8_t> filedata)
 {
 	return std::make_unique<Mp3AudioSource>(std::move(filedata));
