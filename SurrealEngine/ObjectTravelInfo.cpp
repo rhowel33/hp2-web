@@ -34,12 +34,15 @@ std::string ActorTravelInfo::Create(UPlayerPawn* pawn, bool transferItems)
 			{
 				if (auto objProperty = UObject::TryCast<UObjectProperty>(property))
 				{
-					UObject* value = *static_cast<UObject**>(cur->GetProperty(objProperty));
-					if (value && travelObjectNames.find(value) == travelObjectNames.end())
+					for (int i = 0; i < property->ArrayDimension; i++)
 					{
-						std::string name = "item" + std::to_string(processList.size());
-						travelObjectNames[value] = name;
-						processList.push_back(value);
+						UObject* value = *static_cast<UObject**>(property->GetElement(cur->GetProperty(objProperty), i));
+						if (value && travelObjectNames.find(value) == travelObjectNames.end())
+						{
+							std::string name = "item" + std::to_string(processList.size());
+							travelObjectNames[value] = name;
+							processList.push_back(value);
+						}
 					}
 				}
 			}
@@ -85,9 +88,17 @@ ActorTravelInfo::TravelObject ActorTravelInfo::CreateObject(UObject* travelObjec
 	info.Name = name;
 	for (UProperty* property : travelObject->GetAllTravelProperties())
 	{
+		// Static arrays travel element by element as Name[i] (HP2's harry keeps his status in StatusSave[])
+		for (int index = 0; index < property->ArrayDimension; index++)
+		{
+		std::string key = property->Name.ToString();
+		if (property->ArrayDimension > 1)
+			key += "[" + std::to_string(index) + "]";
+		void* element = property->GetElement(travelObject->GetProperty(property), index);
+
 		if (auto objProperty = UObject::TryCast<UObjectProperty>(property))
 		{
-			UObject* value = *static_cast<UObject**>(travelObject->GetProperty(objProperty));
+			UObject* value = *static_cast<UObject**>(element);
 			std::string name;
 			if (value)
 			{
@@ -104,11 +115,12 @@ ActorTravelInfo::TravelObject ActorTravelInfo::CreateObject(UObject* travelObjec
 				// name = "None";
 			}
 			if (!name.empty())
-				info.Properties[property->Name.ToString()] = name;
+				info.Properties[key] = name;
 		}
 		else
 		{
-			info.Properties[property->Name.ToString()] = travelObject->GetPropertyAsString(property->Name);
+			info.Properties[key] = property->PrintValue(element);
+		}
 		}
 	}
 	return info;
@@ -184,14 +196,20 @@ Array<UObject*> ActorTravelInfo::Accept(UPlayerPawn* pawn, const std::string& tr
 			if (property->Name == "Inventory" && !AllFlags(property->PropFlags, PropertyFlags::Travel))
 				continue;
 
-			auto it = objInfo.Properties.find(property->Name.ToString());
+			for (int index = 0; index < property->ArrayDimension; index++)
+			{
+			std::string key = property->Name.ToString();
+			if (property->ArrayDimension > 1)
+				key += "[" + std::to_string(index) + "]";
+			auto it = objInfo.Properties.find(key);
 			if (it == objInfo.Properties.end())
 				continue;
 			const std::string& value = it->second;
+			void* element = property->GetElement(acceptedObject->GetProperty(property), index);
 
 			if (auto objProperty = UObject::TryCast<UObjectProperty>(property))
 			{
-				auto obj = static_cast<UObject**>(acceptedObject->GetProperty(objProperty));
+				auto obj = static_cast<UObject**>(element);
 				if (value != "None")
 				{
 					auto it = nameToObject.find(value);
@@ -211,7 +229,8 @@ Array<UObject*> ActorTravelInfo::Accept(UPlayerPawn* pawn, const std::string& tr
 			}
 			else
 			{
-				acceptedObject->SetPropertyFromString(property->Name, value);
+				property->SetValueFromString(element, value);
+			}
 			}
 		}
 	}

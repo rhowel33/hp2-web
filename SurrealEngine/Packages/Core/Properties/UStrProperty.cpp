@@ -45,7 +45,11 @@ void UStrProperty::SaveValue(void* data, PackageStreamWriter* stream)
 
 void UStrProperty::SetValueFromString(void* data, const std::string& valueString)
 {
-	*(std::string*)data = valueString;
+	// PrintValue quotes the text, so take quotes off again (like UE1's import text)
+	if (valueString.size() >= 2 && valueString.front() == '"' && valueString.back() == '"')
+		*(std::string*)data = valueString.substr(1, valueString.size() - 2);
+	else
+		*(std::string*)data = valueString;
 }
 
 std::string UStrProperty::PrintValue(const void* data)

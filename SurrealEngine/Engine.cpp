@@ -1084,6 +1084,11 @@ void Engine::LoadMap(const UnrealURL& url, const std::map<std::string, std::stri
 
 	GetLevelInfoObject();
 
+	// HP2's original engine put the map's name here. harry.PreClientTravel stores it as PreviousLevelName, which
+	// picks the SmartStart (entry point and level-entry save) in the next map.
+	if (LaunchInfo.IsHarryPotter2())
+		LevelInfo->LevelEnterText() = LevelPackage->GetPackageName().ToString();
+
 	LevelInfo->ComputerName() = "MyComputer";
 	LevelInfo->HubStackLevel() = 0; // To do: handle level hubs
 	LevelInfo->EngineVersion() = LaunchInfo.gameVersionString + " SE";
@@ -1400,7 +1405,9 @@ void Engine::LoginPlayer()
 	CallEvent(pawn, EventName::TravelPreAccept);
 
 	Array<UObject*> acceptedObjects;
-	if (actorActuallySpawned && ClientTravelInfo.TravelType == ETravelType::TRAVEL_Relative)
+	// HP2's GameInfo.Login hands back the harry placed in the map instead of spawning one, and its travel properties
+	// (CurrentGameState, the story progress) must still arrive
+	if ((actorActuallySpawned || LaunchInfo.IsHarryPotter2()) && ClientTravelInfo.TravelType == ETravelType::TRAVEL_Relative)
 	{
 		std::string playerName = url.GetOption("Name");
 		if (playerName.empty())
@@ -1422,13 +1429,20 @@ void Engine::LoginPlayer()
 		}
 	}
 
+	// The pawn is the first accepted object, but it gets its own TravelPreAccept/TravelPostAccept calls
 	for (UObject* object : acceptedObjects)
-		CallEvent(object, EventName::TravelPreAccept);
+	{
+		if (object != pawn)
+			CallEvent(object, EventName::TravelPreAccept);
+	}
 
 	CallEvent(LevelInfo->Game(), EventName::AcceptInventory, { ExpressionValue::ObjectValue(pawn) });
 
 	for (UObject* object : acceptedObjects)
-		CallEvent(object, EventName::TravelPostAccept);
+	{
+		if (object != pawn)
+			CallEvent(object, EventName::TravelPostAccept);
+	}
 
 	CallEvent(pawn, EventName::TravelPostAccept);
 	CallEvent(LevelInfo->Game(), EventName::PostLogin, { ExpressionValue::ObjectValue(pawn) });
