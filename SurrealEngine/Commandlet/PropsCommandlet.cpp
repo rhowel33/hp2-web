@@ -5,6 +5,7 @@
 #include "Engine.h"
 #include "Utils/StrTools.h"
 #include "Packages/Core/UClass.h"
+#include "Packages/Core/Properties/UProperty.h"
 #include "Packages/Engine/Actors/UActor.h"
 #include "Packages/Engine/Resources/Level/ULevel.h"
 #include "Packages/Engine/Resources/Mesh/UMesh.h"
@@ -154,6 +155,18 @@ void PropsCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 	{
 		try
 		{
+			// Name[index] prints one element of a static array
+			size_t bracket = words[i].find('[');
+			if (bracket != std::string::npos)
+			{
+				UProperty* prop = found->GetMemberProperty(words[i].substr(0, bracket));
+				int index = std::atoi(words[i].c_str() + bracket + 1);
+				if (index < 0 || index >= prop->ArrayDimension)
+					throw std::runtime_error("index out of range");
+				uint8_t* data = static_cast<uint8_t*>(found->GetProperty(prop)) + prop->ElementPitch() * index;
+				console->WriteOutput("    " + words[i] + " = " + prop->PrintValue(data) + console->NewLine());
+				continue;
+			}
 			console->WriteOutput("    " + words[i] + " = " + found->GetPropertyAsString(words[i]) + console->NewLine());
 		}
 		catch (const std::exception& e)
