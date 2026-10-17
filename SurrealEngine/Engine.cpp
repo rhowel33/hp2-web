@@ -2614,6 +2614,15 @@ void Engine::LinkActorsToLevel()
 		if (actor)
 			actor->RelinkBasedActor();
 	}
+
+	// Same for ChildActors: Owner is saved, the owner's list of children isn't. HP2 finds an actor's anim channels
+	// (e.g. harry's upper body channel that raises his arms to aim) through it.
+	for (UActor* actor : Level->Actors)
+	{
+		UActor* owner = actor ? actor->Owner() : nullptr;
+		if (owner && std::find(owner->ChildActors.begin(), owner->ChildActors.end(), actor) == owner->ChildActors.end())
+			owner->AddChildActor(actor);
+	}
 }
 
 const char* Engine::keynames[256] =
