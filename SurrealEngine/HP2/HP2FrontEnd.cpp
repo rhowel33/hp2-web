@@ -375,9 +375,10 @@ void HP2FrontEnd::Draw(RenderSubsystem* render, int width, int height)
 		else if (widget.type == Widget::Type::SlotButton)
 		{
 			int slotIndex = widget.id - ID_Slot1;
+			// The frame bitmap is opaque, so the save's thumbnail goes on top of its inner area
+			DrawImage(render, hot ? thumbDown.get() : thumbUp.get(), x, y, w, h);
 			if (slotThumbs[slotIndex])
 				DrawImage(render, slotThumbs[slotIndex].get(), x + w * 0.08f, y + h * 0.08f, w * 0.84f, h * 0.84f);
-			DrawImage(render, hot ? thumbDown.get() : thumbUp.get(), x, y, w, h);
 			// The slot text is part of the button ("Slot &1 - Empty"): draw it along the bottom of the frame
 			float lineHeight = textFont ? textFont->GetGlyph('A').VSize * textScale : 0.0f;
 			DrawText(render, textFont, widget.text, x + w * 0.5f, y + h - lineHeight - h * 0.1f, textScale, widget.enabled ? (hot ? white : light) : gray, true);

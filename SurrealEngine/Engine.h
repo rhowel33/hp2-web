@@ -235,6 +235,7 @@ public:
 
 	std::function<void()> tickDebugger;
 	std::string PendingScreenshot; // Set by the debugger's screenshot command; saved after the next frame is drawn
+	HP2FrontEnd* GetHarryPotter2FrontEnd() { return hp2FrontEnd.get(); }
 
 	bool getEditorMode() const { return m_EditorMode; }
 	void setEditorMode(const bool value) { m_EditorMode = value; }

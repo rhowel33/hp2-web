@@ -28,6 +28,7 @@ public:
 	void MouseDown(float x, float y);
 	void MouseUp(float x, float y);
 	void KeyDown(EInputKey key);
+	void Press(int controlId) { Activate(controlId); } // For scripted tests (debugger "fe" command)
 
 	Action GetAction() const { return action; }
 	int GetSlot() const { return slot; }

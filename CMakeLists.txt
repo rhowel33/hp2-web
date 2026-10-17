@@ -99,6 +99,8 @@ set(SURREALCOMMON_SOURCES
 	SurrealEngine/Commandlet/SetDefaultCommandlet.h
 	SurrealEngine/Commandlet/ConsoleCommandlet.cpp
 	SurrealEngine/Commandlet/ConsoleCommandlet.h
+	SurrealEngine/Commandlet/FrontEndCommandlet.cpp
+	SurrealEngine/Commandlet/FrontEndCommandlet.h
 	SurrealEngine/HP2/HP2FrontEnd.cpp
 	SurrealEngine/HP2/HP2PersistentActors.cpp
 	SurrealEngine/HP2/HP2PersistentActors.h
