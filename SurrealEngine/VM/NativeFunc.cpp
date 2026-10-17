@@ -6,6 +6,7 @@
 Array<UFunction*> NativeFunctions::FuncByIndex;
 Array<NativeFuncHandler> NativeFunctions::NativeByIndex;
 std::map<std::pair<NameString, NameString>, NativeFuncHandler> NativeFunctions::NativeByName;
+std::map<int, std::pair<NameString, NameString>> NativeFunctions::NameByIndex;
 Array<LatentRunState> NativeFunctions::LatentActionByIndex;
 std::map<LatentRunState, int> NativeFunctions::IndexForLatentAction;
 
@@ -24,6 +25,7 @@ void NativeFunctions::RegisterHandler(const NameString& className, const NameStr
 				+ ", which was already assigned to a different native function.");
 
 		NativeByIndex[nativeIndex] = handler;
+		NameByIndex[nativeIndex] = { className, funcName };
 	}
 	else
 	{

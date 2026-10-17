@@ -8,6 +8,7 @@
 #include "NativeFuncExtractor.h"
 #include "NativeCppGenerator.h"
 #include "Utils/File.h"
+#include "VM/NativeFunc.h"
 
 NativeCommandlet::NativeCommandlet()
 {
@@ -35,6 +36,21 @@ void NativeCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 		std::string path = console->launchinfo.gameExecutableName + "-" + console->launchinfo.gameVersionString + "-Properties.json";
 		File::write_all_text(path, NativeObjExtractor::Run(engine.packages.get()));
 	}
+	else if (args == "registered")
+	{
+		// Lists the native handlers registered for this game, as "index<TAB>class<TAB>function" (index 0 = looked up by name)
+		std::string text;
+		for (const auto& it : NativeFunctions::NameByIndex)
+			text += std::to_string(it.first) + "\t" + it.second.first.ToString() + "\t" + it.second.second.ToString() + "\n";
+		for (const auto& it : NativeFunctions::NativeByName)
+		{
+			if (it.second)
+				text += "0\t" + it.first.second.ToString() + "\t" + it.first.first.ToString() + "\n";
+		}
+		std::string path = console->launchinfo.gameExecutableName + "-" + console->launchinfo.gameVersionString + "-Registered.txt";
+		File::write_all_text(path, text);
+		console->WriteOutput("Wrote " + path + NewLine());
+	}
 	else if (args == "update")
 	{
 		NativeCppUpdater updater(console);
@@ -54,5 +70,6 @@ void NativeCommandlet::OnPrintHelp(DebuggerApp* console)
 {
 	console->WriteOutput("Syntax: native extractfuncs" + NewLine());
 	console->WriteOutput("Syntax: native extractprops" + NewLine());
+	console->WriteOutput("Syntax: native registered" + NewLine());
 	console->WriteOutput("Syntax: native update" + NewLine());
 }

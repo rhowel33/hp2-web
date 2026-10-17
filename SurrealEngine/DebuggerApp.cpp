@@ -35,6 +35,7 @@ int DebuggerApp::Main(Array<std::string> args)
 {
 	InitWidgetResources("dark");
 
+	LogFile.open("SE-Debugger.log", std::ios::out | std::ios::trunc);
 	Logger::Get()->SetCallback([&](const LogMessageLine& line) { PrintLog(line); });
 
 	WriteOutput(ColorEscape(96) + "Welcome to the Surreal Engine debugger!" + ResetEscape() + NewLine());
@@ -328,6 +329,9 @@ void DebuggerApp::PrintLog(const LogMessageLine& line)
 		sourceText.resize(50, ' ');
 
 	WriteOutput(ColorEscape(96) + timeText + ResetEscape() + " " + sourceText + " " + line.Text + NewLine());
+
+	if (LogFile.is_open())
+		LogFile << timeText << " " << sourceText << " " << line.Text << std::endl;
 
 	if (PromptLineActive)
 	{

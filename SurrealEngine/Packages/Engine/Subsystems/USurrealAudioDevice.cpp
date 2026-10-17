@@ -12,6 +12,9 @@
 #include "Packages/Engine/Resources/UMusic.h"
 #include "Packages/Engine/Resources/USound.h"
 #include "Packages/Engine/Resources/Level/ULevel.h"
+#include "Audio/AudioSource.h"
+#include "Utils/File.h"
+#include "Utils/Logger.h"
 
 static float square(float x) { return x * x; }
 
@@ -169,7 +172,8 @@ void USurrealAudioDevice::SetViewport(UViewport* InViewport)
 
 		if (m_Viewport)
 		{
-			if (m_Viewport->Actor()->Song() && m_Viewport->Actor()->Transition() == MTRAN_None)
+			// HP2's PlayerPawn.Song is a file name string, not a music object (see PlayMusicFile)
+			if (!engine->LaunchInfo.IsHarryPotter2() && m_Viewport->Actor()->Song() && m_Viewport->Actor()->Transition() == MTRAN_None)
 				m_Viewport->Actor()->Transition() = MTRAN_Instant;
 
 			PlayingSounds.resize(std::min(Channels, m_Device->GetTotalChannels()));
@@ -343,6 +347,10 @@ void USurrealAudioDevice::UpdateSounds(const mat4& listener)
 
 void USurrealAudioDevice::UpdateMusic()
 {
+	// HP2's scripts drive music directly through PlayMusic/StopMusic (PlayerPawn.Song only records the file name)
+	if (engine->LaunchInfo.IsHarryPotter2())
+		return;
+
 	if (m_Viewport && m_Viewport->Actor() && m_Viewport->Actor()->Transition() != MTRAN_None)
 	{
 		// To do: this needs to fade out the old song before switching
@@ -434,6 +442,8 @@ bool USurrealAudioDevice::PlaySound(UActor* Actor, int Id, USound* Sound, vec3 L
 		return 0;
 
 	Sound->GetSound();
+	if (!Sound->handle) // Format we can't decode
+		return false;
 
 	// Put the sound on the play-list
 	StopSound(Index);
@@ -473,6 +483,57 @@ void USurrealAudioDevice::StopSound(UActor* Actor, int Id)
 			break;
 		}
 	}
+}
+
+void USurrealAudioDevice::StopActorSounds(UActor* Actor, USound* Sound, int Slot)
+{
+	for (size_t i = 0; i < PlayingSounds.size(); i++)
+	{
+		const PlayingSound& Playing = PlayingSounds[i];
+		// NActor::PlaySound packs the slot into Id as (slot << 1)
+		if (Playing.Actor == Actor && (!Sound || Playing.Sound == Sound) && (Slot < 0 || ((Playing.Id >> 1) & 7) == Slot))
+			StopSound(i);
+	}
+}
+
+int USurrealAudioDevice::PlayMusicFile(const std::string& song, float fadeInTime)
+{
+	if (!UseDigitalMusic || song.empty())
+		return 0;
+
+	// Scripts name songs with or without the .ogg extension
+	fs::path filename = engine->packages->GetRootFolderPath() / "Music" / song;
+	if (!filename.has_extension())
+		filename += ".ogg";
+
+	if (!fs::exists(filename))
+	{
+		LogMessage("Music file not found: " + filename.string());
+		return 0;
+	}
+
+	// To do: fade in, and HP2 can have more than one song playing (each with its own handle)
+	std::unique_ptr<AudioSource> source = AudioSource::CreateOgg(File::read_all_bytes(filename.string()), true);
+	if (!source)
+		return 0;
+
+	m_Device->PlayMusic(std::move(source));
+	CurrentMusicHandle = NextMusicHandle++;
+	LogMessage("Playing music " + filename.filename().string() + " (handle " + std::to_string(CurrentMusicHandle) + ")");
+	return CurrentMusicHandle;
+}
+
+void USurrealAudioDevice::StopMusicHandle(int handle, float fadeOutTime)
+{
+	if (handle != 0 && handle == CurrentMusicHandle)
+		StopAllMusic(fadeOutTime);
+}
+
+void USurrealAudioDevice::StopAllMusic(float fadeOutTime)
+{
+	// To do: fade out
+	m_Device->PlayMusic({});
+	CurrentMusicHandle = 0;
 }
 
 void USurrealAudioDevice::StopSound(size_t index)

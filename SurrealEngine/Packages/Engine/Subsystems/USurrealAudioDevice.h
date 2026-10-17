@@ -64,8 +64,14 @@ public:
 
 	bool PlaySound(UActor* Actor, int Id, USound* Sound, vec3 Location, float Volume, float Radius, float Pitch, bool isTalk);
 	void StopSound(UActor* Actor, int Id);
+	void StopActorSounds(UActor* Actor, USound* Sound, int Slot); // Sound = nullptr and Slot = -1 match any
 	void ActorDestroyed(UActor* Actor);
 	void StopSounds();
+
+	// Harry Potter 2 plays music by file name from the Music folder, addressed by handles (0 = invalid)
+	int PlayMusicFile(const std::string& song, float fadeInTime);
+	void StopMusicHandle(int handle, float fadeOutTime);
+	void StopAllMusic(float fadeOutTime);
 
 	void BreakpointTriggered();
 	void AddStats(Array<std::string>& lines);
@@ -90,5 +96,7 @@ private:
 	Array<PlayingSound> PlayingSounds;
 	UMusic* CurrentSong = nullptr;
 	int CurrentSection = 255;
+	int CurrentMusicHandle = 0;
+	int NextMusicHandle = 1;
 	int FreeSlot = 0x07ffffff;
 };

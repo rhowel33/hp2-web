@@ -319,12 +319,16 @@ void UActor::TweenAnim(const NameString& sequence, float tweenTime)
 
 void UActor::PlayAnim_HP(const NameString& Sequence, std::optional<float> Rate, std::optional<float> TweenTime, std::optional<EAnimType> Type, std::optional<NameString> RootBone)
 {
-	LogUnimplemented("Actor.PlayAnim_HP");
+	// Type and RootBone select an animation channel / bone subset, which isn't implemented yet.
+	// Play the sequence on the whole actor so script state (AnimSequence, AnimEnd, FinishAnim) still works.
+	LogUnimplemented("Actor.PlayAnim_HP Type/RootBone");
+	PlayAnim(Sequence, Rate ? *Rate : 1.0f, TweenTime ? *TweenTime : 0.0f);
 }
 
 void UActor::LoopAnim_HP(const NameString& Sequence, std::optional<float> Rate, std::optional<float> TweenTime, std::optional<float> MinRate, std::optional<EAnimType> Type, std::optional<NameString> RootBone)
 {
-	LogUnimplemented("Actor.LoopAnim_HP");
+	LogUnimplemented("Actor.LoopAnim_HP Type/RootBone");
+	LoopAnim(Sequence, Rate ? *Rate : 1.0f, TweenTime ? *TweenTime : 0.0f, MinRate ? *MinRate : 0.0f);
 }
 
 void UActor::TickAnimation(float elapsed)
@@ -593,7 +597,8 @@ void UActor::SetTweenFromBlendAnimFrame(int slot)
 
 UActor* UActor::CreateAnimChannel(UClass* NewClass, EAnimType Type, const NameString& RootBone, bool bTransient)
 {
-	auto animChannel = Spawn(NewClass, {}, {}, {}, {});
+	// The channel's initial state uses Owner right away (e.g. HP2's cHarryAnimChannel calls Owner.PlayIdle())
+	auto animChannel = Spawn(NewClass, this, {}, {}, {});
 	LogUnimplemented("Actor.CreateAnimChannel");
 	return animChannel;
 }

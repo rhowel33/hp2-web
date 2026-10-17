@@ -17,6 +17,7 @@ public:
 	static void FindBestInventoryPath(UObject* Self, float& MinWeight, bool bPredictRespawns, UObject*& ReturnValue);
 	static void FindPathTo(UObject* Self, const vec3& aPoint, std::optional<bool> bSinglePath, std::optional<bool> bClearPaths, UObject*& ReturnValue);
 	static void FindPathToward(UObject* Self, UObject* anActor, std::optional<bool> bSinglePath, std::optional<bool> bClearPaths, UObject*& ReturnValue);
+	static void FindPath_HP2(UObject* Self, UObject* StartPoint, const NameString& DestClass, UObject*& ReturnValue);
 	static void FindRandomDest(UObject* Self, std::optional<bool> bClearPaths, UObject*& ReturnValue);
 	static void FindStairRotation(UObject* Self, float DeltaTime, int& ReturnValue);
 	static void LineOfSightTo(UObject* Self, UObject* Other, BitfieldBool& ReturnValue);

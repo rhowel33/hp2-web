@@ -303,9 +303,10 @@ void NObject::RegisterFunctions()
 		RegisterVMNativeFunc_3("Object", "At_StrStr", &NObject::At_StrStr, 168);
 	}
 
-	if (engine->LaunchInfo.IsHarryPotter1())
+	if (engine->LaunchInfo.IsHarryPotter1() || engine->LaunchInfo.IsHarryPotter2())
 	{
 		RegisterVMNativeFunc_1("Object", "GetLanguage", &NObject::GetLanguage, 0);
+		RegisterVMNativeFunc_3("Object", "Greater_StrStr", &NObject::Greater_StrStr, 116);
 	}
 
 	if (engine->LaunchInfo.IsUnrealTournament_469())
@@ -665,27 +666,61 @@ void NObject::Dot_QuatQuat_U227(quaternion& A, quaternion& B, float& ReturnValue
 	ReturnValue = dot(vec3{A.x, A.y, A.z}, vec3{B.x, B.y, B.z});
 }
 
-void NObject::DynamicLoadObject(const std::string& ObjectName, UObject* ObjectClass, std::optional<bool> MayFail, UObject*& ReturnValue)
+// Finds "Package.Name" or "Package.Group.SubGroup.Name"
+static UObject* LoadObjectByPath(const std::string& ObjectName, UObject* ObjectClass)
 {
-	ReturnValue = nullptr;
+	auto dotpos = ObjectName.find('.');
+	if (ObjectName.empty() || dotpos == 0 || dotpos == std::string::npos)
+		return nullptr;
 
-	if (!ObjectName.empty())
+	std::string packageName = ObjectName.substr(0, dotpos);
+	std::string objectName = ObjectName.substr(dotpos + 1);
+
+	// Package::FindObjectReference matches groups innermost first ("SubGroup.Group")
+	std::string group;
+	size_t lastdot = objectName.rfind('.');
+	if (lastdot != std::string::npos)
 	{
-		auto dotpos = ObjectName.find('.');
-		if (dotpos != 0 && dotpos != std::string::npos)
+		std::string path = objectName.substr(0, lastdot);
+		objectName = objectName.substr(lastdot + 1);
+		size_t end = path.size();
+		while (true)
 		{
-			std::string packageName = ObjectName.substr(0, dotpos);
-			std::string objectName = ObjectName.substr(dotpos + 1);
-
-			try
-			{
-				ReturnValue = engine->packages->GetPackage(packageName)->GetUObject(ObjectClass->Name, objectName);
-			}
-			catch (...)
-			{
-			}
+			size_t start = path.rfind('.', end - 1);
+			size_t first = start == std::string::npos ? 0 : start + 1;
+			if (!group.empty())
+				group += '.';
+			group += path.substr(first, end - first);
+			if (start == std::string::npos)
+				break;
+			end = start;
 		}
 	}
+
+	try
+	{
+		Package* package = engine->packages->GetPackage(packageName);
+		UObject* obj = nullptr;
+		if (!group.empty())
+			obj = package->GetUObject(ObjectClass->Name, objectName, group);
+		if (!obj)
+			obj = package->GetUObject(ObjectClass->Name, objectName);
+		return obj;
+	}
+	catch (const std::exception& e)
+	{
+		LogMessage("Object.DynamicLoadObject: " + std::string(e.what()));
+		return nullptr;
+	}
+	catch (...)
+	{
+		return nullptr;
+	}
+}
+
+void NObject::DynamicLoadObject(const std::string& ObjectName, UObject* ObjectClass, std::optional<bool> MayFail, UObject*& ReturnValue)
+{
+	ReturnValue = LoadObjectByPath(ObjectName, ObjectClass);
 
 	if (!ReturnValue && (!MayFail || *MayFail == false))
 	{
@@ -695,25 +730,7 @@ void NObject::DynamicLoadObject(const std::string& ObjectName, UObject* ObjectCl
 
 void NObject::DynamicLoadObject_219(const std::string& ObjectName, UObject* ObjectClass, UObject*& ReturnValue)
 {
-	ReturnValue = nullptr;
-
-	if (!ObjectName.empty())
-	{
-		auto dotpos = ObjectName.find('.');
-		if (dotpos != 0 && dotpos != std::string::npos)
-		{
-			std::string packageName = ObjectName.substr(0, dotpos);
-			std::string objectName = ObjectName.substr(dotpos + 1);
-
-			try
-			{
-				ReturnValue = engine->packages->GetPackage(packageName)->GetUObject(ObjectClass->Name, objectName);
-			}
-			catch (...)
-			{
-			}
-		}
-	}
+	ReturnValue = LoadObjectByPath(ObjectName, ObjectClass);
 
 	if (!ReturnValue)
 	{
@@ -1683,6 +1700,12 @@ void NObject::AllObjects_DeusEx(UObject* Self, UObject* BaseClass, UObject*& Act
 
 void NObject::GetLanguage(std::string& ReturnValue)
 {
+	if (engine->LaunchInfo.IsHarryPotter2())
+	{
+		// HP2 compares this against its localization file extensions ("usa", "tha", ...)
+		ReturnValue = engine->packages->GetIniValue("system", "Engine.Engine", "Language", "usa");
+		return;
+	}
 	ReturnValue = "en"; // Is this correct?
 }
 

@@ -2,6 +2,7 @@
 
 #include "GameFolder.h"
 #include "Commandlet/Commandlet.h"
+#include <fstream>
 
 class Frame;
 class UObject;
@@ -62,6 +63,9 @@ private:
 	bool InCommandlet = false;
 
 	std::string WriteBuffer;
+
+	// Every log line is also appended here, so the full log survives console scrollback limits and crashes
+	std::ofstream LogFile;
 
 	friend class Commandlet;
 };

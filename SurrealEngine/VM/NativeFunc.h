@@ -16,6 +16,7 @@ public:
 	static Array<UFunction*> FuncByIndex;
 	static Array<NativeFuncHandler> NativeByIndex;
 	static std::map<std::pair<NameString, NameString>, NativeFuncHandler> NativeByName;
+	static std::map<int, std::pair<NameString, NameString>> NameByIndex; // Class and function name registered for each index (diagnostics)
 	static Array<LatentRunState> LatentActionByIndex;
 	static std::map<LatentRunState, int> IndexForLatentAction;
 

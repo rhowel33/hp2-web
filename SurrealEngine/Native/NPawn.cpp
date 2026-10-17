@@ -25,6 +25,8 @@ void NPawn::RegisterFunctions()
 	RegisterVMNativeFunc_3("Pawn", "FindBestInventoryPath", &NPawn::FindBestInventoryPath, 540);
 	RegisterVMNativeFunc_4("Pawn", "FindPathTo", &NPawn::FindPathTo, 518);
 	RegisterVMNativeFunc_4("Pawn", "FindPathToward", &NPawn::FindPathToward, 517);
+	if (engine->LaunchInfo.IsHarryPotter2())
+		RegisterVMNativeFunc_3("Pawn", "FindPath", &NPawn::FindPath_HP2, 553);
 	RegisterVMNativeFunc_2("Pawn", "FindRandomDest", &NPawn::FindRandomDest, 525);
 	RegisterVMNativeFunc_2("Pawn", "FindStairRotation", &NPawn::FindStairRotation, 524);
 	if (!engine->LaunchInfo.IsDeusEx())
@@ -131,6 +133,12 @@ void NPawn::FindPathToward(UObject* Self, UObject* anActor, std::optional<bool> 
 	if (!bClearPaths || *bClearPaths)
 		selfPawn->ClearPaths();
 	ReturnValue = selfPawn->FindPathToward(anActor, bSinglePath ? *bSinglePath : false);
+}
+
+void NPawn::FindPath_HP2(UObject* Self, UObject* StartPoint, const NameString& DestClass, UObject*& ReturnValue)
+{
+	LogUnimplemented("Pawn.FindPath");
+	ReturnValue = nullptr;
 }
 
 void NPawn::FindRandomDest(UObject* Self, std::optional<bool> bClearPaths, UObject*& ReturnValue)

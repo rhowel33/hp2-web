@@ -114,4 +114,17 @@ public:
 	static void LoadGameSaveInfo(UObject* Self, const std::string& dir, UObject* object, BitfieldBool& ReturnValue);
 	static void IsOSVer2kOrXP(UObject* Self, BitfieldBool& ReturnValue);
 	static void StopSound_HP(UObject* Self, std::optional<UObject*> Sound, std::optional<uint8_t> Slot);
+
+	// Harry Potter 2
+	static void CreateAnimChannel_HP2(UObject* Self, UObject* NewClass, uint8_t Type, const NameString& RootBone, std::optional<bool> bTransient, std::optional<bool> bNotReplaceable, UObject*& ReturnValue);
+	static void BoneRot(UObject* Self, const NameString& Bone, Rotator& ReturnValue);
+	static void IsSoftwareRendering(UObject* Self, BitfieldBool& ReturnValue);
+	static void GetCurrentKeyState(UObject* Self, uint8_t Key, BitfieldBool& ReturnValue);
+	static void ModifySound(UObject* Self, uint8_t parameter, float Value, std::optional<UObject*> Sound, std::optional<uint8_t> Slot, BitfieldBool& ReturnValue);
+	static void StopSound_HP2(UObject* Self, std::optional<UObject*> Sound, std::optional<uint8_t> Slot, std::optional<float> FadeOutTime);
+	static void TraceTexture(UObject* Self, const vec3& TraceEnd, const vec3& TraceStart, int& Flags, std::optional<bool> bTraceDecals, UObject*& ReturnValue);
+	static void SaveGameExists(UObject* Self, BitfieldBool& ReturnValue);
+	static void PlayMusic(UObject* Self, const std::string& Song, float FadeInTime, int& ReturnValue);
+	static void StopMusic(UObject* Self, int SongHandle, float FadeOutTime);
+	static void StopAllMusic(UObject* Self, float FadeOutTime);
 };

@@ -142,13 +142,16 @@ void NActor::RegisterFunctions()
 		RegisterVMNativeFunc_4("Actor", "PlayBlendAnim", &NActor::PlayBlendAnim, 1010);
 		RegisterVMNativeFunc_3("Actor", "TweenBlendAnim", &NActor::TweenBlendAnim, 1012);
 	}
-	if (engine->LaunchInfo.IsHarryPotter1())
+	if (engine->LaunchInfo.IsHarryPotter1() || engine->LaunchInfo.IsHarryPotter2())
 	{
 		RegisterVMNativeFunc_5("Actor", "PlayAnim", &NActor::PlayAnim_HP, 259);
 		RegisterVMNativeFunc_6("Actor", "LoopAnim", &NActor::LoopAnim_HP, 260);
 		RegisterVMNativeFunc_2("Actor", "GetWorldCollisionBox", &NActor::GetWorldCollisionBox, 286);
 		RegisterVMNativeFunc_1("Actor", "GetRenderExtent", &NActor::GetRenderExtent, 274);
-		RegisterVMNativeFunc_5("Actor", "CreateAnimChannel", &NActor::CreateAnimChannel, 265);
+		if (engine->LaunchInfo.IsHarryPotter2())
+			RegisterVMNativeFunc_6("Actor", "CreateAnimChannel", &NActor::CreateAnimChannel_HP2, 265);
+		else
+			RegisterVMNativeFunc_5("Actor", "CreateAnimChannel", &NActor::CreateAnimChannel, 265);
 		RegisterVMNativeFunc_2("Actor", "BoneNumber", &NActor::BoneNumber, 268);
 		RegisterVMNativeFunc_2("Actor", "BoneName", &NActor::BoneName, 269);
 		RegisterVMNativeFunc_2("Actor", "BonePos", &NActor::BonePos, 257);
@@ -159,7 +162,10 @@ void NActor::RegisterFunctions()
 		RegisterVMNativeFunc_3("Actor", "SaveGameSaveInfo", &NActor::SaveGameSaveInfo, 325);
 		RegisterVMNativeFunc_3("Actor", "LoadGameSaveInfo", &NActor::LoadGameSaveInfo, 326);
 		RegisterVMNativeFunc_1("Actor", "IsOSVer2kOrXP", &NActor::IsOSVer2kOrXP, 327);
-		RegisterVMNativeFunc_2("Actor", "StopSound", &NActor::StopSound_HP, 568);
+		if (engine->LaunchInfo.IsHarryPotter2())
+			RegisterVMNativeFunc_3("Actor", "StopSound", &NActor::StopSound_HP2, 568);
+		else
+			RegisterVMNativeFunc_2("Actor", "StopSound", &NActor::StopSound_HP, 568);
 		RegisterVMNativeFunc_2("Actor", "IsAnimating", &NActor::IsAnimating_HP, 282);
 		RegisterVMNativeFunc_1("Actor", "FinishAnim", &NActor::FinishAnim_HP, 261);
 		RegisterLatentAction(262, LatentRunState::FinishAnim);
@@ -171,6 +177,18 @@ void NActor::RegisterFunctions()
 		RegisterVMNativeFunc_1("Actor", "IsAnimating", &NActor::IsAnimating, 282);
 		RegisterVMNativeFunc_0("Actor", "FinishAnim", &NActor::FinishAnim, 261);
 		RegisterLatentAction(262, LatentRunState::FinishAnim);
+	}
+	if (engine->LaunchInfo.IsHarryPotter2())
+	{
+		RegisterVMNativeFunc_2("Actor", "BoneRot", &NActor::BoneRot, 328);
+		RegisterVMNativeFunc_1("Actor", "IsSoftwareRendering", &NActor::IsSoftwareRendering, 329);
+		RegisterVMNativeFunc_2("Actor", "GetCurrentKeyState", &NActor::GetCurrentKeyState, 330);
+		RegisterVMNativeFunc_5("Actor", "ModifySound", &NActor::ModifySound, 567);
+		RegisterVMNativeFunc_5("Actor", "TraceTexture", &NActor::TraceTexture, 285);
+		RegisterVMNativeFunc_1("Actor", "SaveGameExists", &NActor::SaveGameExists, 3972);
+		RegisterVMNativeFunc_3("Actor", "PlayMusic", &NActor::PlayMusic, 0);
+		RegisterVMNativeFunc_2("Actor", "StopMusic", &NActor::StopMusic, 0);
+		RegisterVMNativeFunc_1("Actor", "StopAllMusic", &NActor::StopAllMusic, 0);
 	}
 }
 
@@ -1131,6 +1149,67 @@ void NActor::IsOSVer2kOrXP(UObject* Self, BitfieldBool& ReturnValue)
 void NActor::StopSound_HP(UObject* Self, std::optional<UObject*> Sound, std::optional<uint8_t> Slot)
 {
 	UActor* SelfActor = UObject::Cast<UActor>(Self);
-	LogUnimplemented("Actor.StopSound");
-	// engine->audiodev->StopSound(SelfActor, Sound, Slot);
+	engine->audiodev->StopActorSounds(SelfActor, Sound ? UObject::Cast<USound>(*Sound) : nullptr, Slot ? *Slot : -1);
+}
+
+void NActor::StopSound_HP2(UObject* Self, std::optional<UObject*> Sound, std::optional<uint8_t> Slot, std::optional<float> FadeOutTime)
+{
+	// To do: fade out
+	StopSound_HP(Self, Sound, Slot);
+}
+
+void NActor::CreateAnimChannel_HP2(UObject* Self, UObject* NewClass, uint8_t Type, const NameString& RootBone, std::optional<bool> bTransient, std::optional<bool> bNotReplaceable, UObject*& ReturnValue)
+{
+	CreateAnimChannel(Self, NewClass, Type, RootBone, bTransient, ReturnValue);
+}
+
+void NActor::BoneRot(UObject* Self, const NameString& Bone, Rotator& ReturnValue)
+{
+	LogUnimplemented("Actor.BoneRot");
+	ReturnValue = Rotator(0, 0, 0);
+}
+
+void NActor::IsSoftwareRendering(UObject* Self, BitfieldBool& ReturnValue)
+{
+	ReturnValue = false;
+}
+
+void NActor::GetCurrentKeyState(UObject* Self, uint8_t Key, BitfieldBool& ReturnValue)
+{
+	LogUnimplemented("Actor.GetCurrentKeyState");
+	ReturnValue = false;
+}
+
+void NActor::ModifySound(UObject* Self, uint8_t parameter, float Value, std::optional<UObject*> Sound, std::optional<uint8_t> Slot, BitfieldBool& ReturnValue)
+{
+	LogUnimplemented("Actor.ModifySound");
+	ReturnValue = false;
+}
+
+void NActor::TraceTexture(UObject* Self, const vec3& TraceEnd, const vec3& TraceStart, int& Flags, std::optional<bool> bTraceDecals, UObject*& ReturnValue)
+{
+	LogUnimplemented("Actor.TraceTexture");
+	Flags = 0;
+	ReturnValue = nullptr;
+}
+
+void NActor::SaveGameExists(UObject* Self, BitfieldBool& ReturnValue)
+{
+	LogUnimplemented("Actor.SaveGameExists");
+	ReturnValue = false;
+}
+
+void NActor::PlayMusic(UObject* Self, const std::string& Song, float FadeInTime, int& ReturnValue)
+{
+	ReturnValue = engine->audiodev->PlayMusicFile(Song, FadeInTime);
+}
+
+void NActor::StopMusic(UObject* Self, int SongHandle, float FadeOutTime)
+{
+	engine->audiodev->StopMusicHandle(SongHandle, FadeOutTime);
+}
+
+void NActor::StopAllMusic(UObject* Self, float FadeOutTime)
+{
+	engine->audiodev->StopAllMusic(FadeOutTime);
 }

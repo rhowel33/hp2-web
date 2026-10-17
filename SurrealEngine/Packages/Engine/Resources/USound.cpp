@@ -56,7 +56,9 @@ void USound::GetSound()
 	}
 	else
 	{
-		Exception::Throw("Unsupported sound format: " + Format.ToString());
+		// To do: HP2 stores most of its sounds as "XA" (see HP2Header). Stay silent rather than abort the game.
+		LogUnimplemented("Sound format " + Format.ToString());
+		return;
 	}
 
 	#define ALIGN(x, a) ((x & ~(a-1)) + a)
