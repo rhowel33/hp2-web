@@ -105,6 +105,8 @@ set(SURREALCOMMON_SOURCES
 	SurrealEngine/Commandlet/SkelInfoCommandlet.h
 	SurrealEngine/Commandlet/LedgesCommandlet.cpp
 	SurrealEngine/Commandlet/LedgesCommandlet.h
+	SurrealEngine/Commandlet/NativeLayoutCommandlet.cpp
+	SurrealEngine/Commandlet/NativeLayoutCommandlet.h
 	SurrealEngine/Commandlet/InputCommandlet.cpp
 	SurrealEngine/Commandlet/InputCommandlet.h
 	SurrealEngine/Commandlet/PropsCommandlet.cpp

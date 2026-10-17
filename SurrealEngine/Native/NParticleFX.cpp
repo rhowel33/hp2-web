@@ -19,11 +19,10 @@ void NParticleFX::NumParticles(UObject* Self, int& ReturnValue)
 
 void NParticleFX::AddParticle(UObject* Self, int Id, const vec3& Loc, BitfieldBool& ReturnValue)
 {
-	UObject::Cast<UParticleFX>(Self)->AddParticleAt(Loc);
-	ReturnValue = true;
+	ReturnValue = UObject::Cast<UParticleFX>(Self)->AddParticle(Id, Loc);
 }
 
 void NParticleFX::RecomputeDeltas(UObject* Self, int Id, BitfieldBool& ReturnValue)
 {
-	ReturnValue = Id >= 0 && Id < (int)UObject::Cast<UParticleFX>(Self)->Particles.size();
+	ReturnValue = UObject::Cast<UParticleFX>(Self)->RecomputeDeltas(Id);
 }
