@@ -40,6 +40,7 @@ public:
 
 	void Play()
 	{
+		alGetError(); // Don't report errors left over from setting the source properties
 		alSourcePlay(id);
 		if (alGetError() != AL_NO_ERROR)
 			Exception::Throw("Failed to play AL source");
@@ -192,6 +193,10 @@ public:
 		frequency = inFrequency;
 		musicBufferCount = inMusicBufferCount;
 		musicBufferSize = inMusicBufferSize;
+#ifdef __EMSCRIPTEN__
+		// Without threads the music is only refilled once per frame, so it needs more buffered audio
+		musicBufferSize = std::max(musicBufferSize, 2048);
+#endif
 
 		musicBuffer.resize(musicBufferSize * musicBufferCount);
 		musicQueue.Resize(musicBufferCount);
@@ -232,12 +237,17 @@ public:
 		alDistanceModel(AL_LINEAR_DISTANCE_CLAMPED);
 		alSpeedOfSound(343.3f / (1.0f / UU_PER_METER));
 
+		// Clear errors from properties the OpenAL implementation doesn't support (the browser has no AL_METERS_PER_UNIT),
+		// so they aren't mistaken for errors in the calls below
+		alGetError();
+
 		// Init sound sources
 		alcGetIntegerv(alDevice, ALC_MONO_SOURCES, 1, &monoSources);
 		alcGetIntegerv(alDevice, ALC_STEREO_SOURCES, 1, &stereoSources);
 
 		// TODO: how do we prioritize mono vs stereo source count?
-		sources.resize(monoSources);
+		// The browser reports an unlimited number of sources
+		sources.resize(std::min((int)monoSources, numVoices));
 
 		// init music source/buffer
 		alGenSources(1, &alMusicSource);
@@ -246,8 +256,10 @@ public:
 		alMusicBuffers.resize(musicBufferCount);
 		alGenBuffers(musicBufferCount, &alMusicBuffers[0]);
 
-		// init playback thread
+		// init playback thread. In the browser there are no threads and Update streams the music instead
+#ifndef __EMSCRIPTEN__
 		musicThreadData.thread = std::thread([this]() { MusicThreadMain(); });
+#endif
 	}
 
 	~OpenALAudioDevice()
@@ -255,7 +267,8 @@ public:
 		std::unique_lock lock(musicThreadData.mutex);
 		musicThreadData.exitFlag = true;
 		lock.unlock();
-		musicThreadData.thread.join();
+		if (musicThreadData.thread.joinable())
+			musicThreadData.thread.join();
 
 		alSourceStop(alMusicSource);
 		alDeleteSources(1, &alMusicSource);
@@ -285,6 +298,8 @@ public:
 		ALenum format = AL_FORMAT_MONO_FLOAT32;
 		if (sound->channels == 2)
 			format = AL_FORMAT_STEREO_FLOAT32;
+
+		alGetError(); // Don't report errors left over from other calls
 
 		ALuint id;
 		alGenBuffers(1, &id);
@@ -396,6 +411,8 @@ public:
 		int format = (music->GetChannels() == 1) ? AL_FORMAT_MONO_FLOAT32 : AL_FORMAT_STEREO_FLOAT32;
 		int freq = music->GetFrequency();
 
+		alGetError(); // Don't report errors left over from other calls
+
 		ALenum error;
 		for (int i = 0; i < musicBufferCount; i++)
 		{
@@ -415,6 +432,8 @@ public:
 
 	void UpdateMusicBuffer(AudioSource* music)
 	{
+		alGetError(); // Don't report errors left over from other calls
+
 		ALint status;
 		alGetSourcei(alMusicSource, AL_BUFFERS_PROCESSED, &status);
 
@@ -476,62 +495,83 @@ public:
 			alListener3f(AL_VELOCITY, velocity.x, velocity.y, -velocity.z);
 			alListenerfv(AL_ORIENTATION, listenerOri);
 		}
+
+#ifdef __EMSCRIPTEN__
+		try
+		{
+			UpdateMusicStream();
+		}
+		catch (const std::exception& e)
+		{
+			// Lose the music rather than the game
+			LogMessage(std::string("Music stopped: ") + e.what());
+			currentMusic.reset();
+			musicPlaying = false;
+		}
+#endif
 	}
 
 	void MusicThreadMain()
 	{
-		std::unique_ptr<AudioSource> currentMusic;
-		bool musicPlaying = false;
-
-		while (true)
+		while (UpdateMusicStream())
 		{
-			// Lock the mutex. Grab the data we need from the main thread. Then unlock.
-			std::unique_lock lock(musicThreadData.mutex);
-			if (musicThreadData.exitFlag)
-				break;
-			if (musicThreadData.musicUpdate)
-			{
-				if (musicPlaying)
-				{
-					alSourceStop(alMusicSource);
-					alSourceUnqueueBuffers(alMusicSource, (ALsizei)alMusicBuffers.size(), &alMusicBuffers[0]);
-					musicPlaying = false;
-				}
-				currentMusic = std::move(musicThreadData.music);
-				musicThreadData.musicUpdate = false;
-			}
-			lock.unlock();
-			// Never touch anything from musicThreadData after this point.
-
-			if (currentMusic)
-			{
-				while (musicQueue.Size() < musicBufferCount)
-				{
-					// render a chunk of music
-					currentMusic->ReadSamples(musicQueue.GetNextFree(), musicBufferSize);
-					musicQueue.Push(musicQueue.GetNextFree());
-				}
-
-				if (!musicPlaying)
-				{
-					PlayMusicBuffer(currentMusic.get());
-					musicPlaying = true;
-				}
-				else if (musicQueue.Size() > 0)
-				{
-					UpdateMusicBuffer(currentMusic.get());
-				}
-
-				// TODO: music fade in/out
-			}
-			else
-			{
-				musicPlaying = false;
-			}
 			using namespace std::chrono_literals;
 			std::this_thread::sleep_for(5ms);
 		}
 	}
+
+	// Keeps the music source fed. Returns false when the music thread should exit
+	bool UpdateMusicStream()
+	{
+		// Lock the mutex. Grab the data we need from the main thread. Then unlock.
+		std::unique_lock lock(musicThreadData.mutex);
+		if (musicThreadData.exitFlag)
+			return false;
+		if (musicThreadData.musicUpdate)
+		{
+			if (musicPlaying)
+			{
+				alSourceStop(alMusicSource);
+				alSourceUnqueueBuffers(alMusicSource, (ALsizei)alMusicBuffers.size(), &alMusicBuffers[0]);
+				musicPlaying = false;
+			}
+			currentMusic = std::move(musicThreadData.music);
+			musicThreadData.musicUpdate = false;
+		}
+		lock.unlock();
+		// Never touch anything from musicThreadData after this point.
+
+		if (currentMusic)
+		{
+			while (musicQueue.Size() < musicBufferCount)
+			{
+				// render a chunk of music
+				currentMusic->ReadSamples(musicQueue.GetNextFree(), musicBufferSize);
+				musicQueue.Push(musicQueue.GetNextFree());
+			}
+
+			if (!musicPlaying)
+			{
+				PlayMusicBuffer(currentMusic.get());
+				musicPlaying = true;
+			}
+			else if (musicQueue.Size() > 0)
+			{
+				UpdateMusicBuffer(currentMusic.get());
+			}
+
+			// TODO: music fade in/out
+		}
+		else
+		{
+			musicPlaying = false;
+		}
+		return true;
+	}
+
+	// Only used by UpdateMusicStream (the music thread)
+	std::unique_ptr<AudioSource> currentMusic;
+	bool musicPlaying = false;
 
 	ALCdevice* alDevice = nullptr;
 	ALCcontext* alContext = nullptr;
