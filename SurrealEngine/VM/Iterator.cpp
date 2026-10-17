@@ -300,13 +300,22 @@ TraceActorsIterator::TraceActorsIterator(UActor* SelfActor, UObject* BaseClass, 
 	vec3 traceStart = End;
 	vec3 traceEnd = Start;
 
+	// HP2: UE1's MultiLineCheck goes from Start to End, closest first, and reports level geometry as the LevelInfo.
+	// HP2's camera relies on both to pull in when a wall comes between it and harry.
+	bool hp2 = engine->LaunchInfo.IsHarryPotter2();
+	if (hp2)
+		std::swap(traceStart, traceEnd);
+
 	for (auto& hit : SelfActor->XLevel()->Collision.Trace(traceStart, traceEnd, Extent.z, Extent.x, flags.traceActors(), flags.traceWorld(), false))
 	{
-		if (hit.Actor && hit.Actor != SelfActor && hit.Actor->IsA(BaseClass->Name))
+		UActor* hitActor = hit.Actor;
+		if (!hitActor && hp2)
+			hitActor = SelfActor->Level();
+		if (hitActor && hitActor != SelfActor && hitActor->IsA(BaseClass->Name))
 		{
 			vec3 hitNormal = hit.Normal;
 			vec3 hitLocation = traceStart + (traceEnd - traceStart) * hit.Fraction;
-			tracedActors.push_back({ hit.Actor, *HitLoc, *HitNorm });
+			tracedActors.push_back({ hitActor, hitLocation, hitNormal });
 		}
 	}
 

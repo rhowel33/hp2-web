@@ -4,6 +4,7 @@
 #include "Engine.h"
 #include "Packages/Engine/Actors/UActor.h"
 #include "Packages/Engine/Resources/Level/ULevel.h"
+#include "Packages/Engine/Resources/Level/UModel.h"
 #include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
 #include "Packages/Engine/UViewport.h"
 
@@ -22,10 +23,39 @@ void LedgesCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 		return;
 	}
 
-	float range = args.empty() ? 1000.0f : (float)std::atof(args.c_str());
+	// "ledges [range] [all]": all also lists ledges on surfaces that aren't flagged climbable, with their flags
+	bool all = args.find("all") != std::string::npos;
+	float range = args.empty() || args[0] == 'a' ? 1000.0f : (float)std::atof(args.c_str());
 	float radius = pawn->CollisionRadius();
 	float height = pawn->CollisionHeight();
 	vec3 origin = pawn->Location();
+
+	// "ledges [range] surfaces": BSP polygons flagged climbable (poly flag 0x1000) near the player
+	if (args.find("surfaces") != std::string::npos)
+	{
+		UModel* model = pawn->XLevel()->Model;
+		int count = 0;
+		for (size_t i = 0; i < model->Nodes.size() && count < 200; i++)
+		{
+			const BspNode& node = model->Nodes[i];
+			if (node.NumVertices == 0 || node.Surf < 0 || node.Surf >= (int)model->Surfaces.size())
+				continue;
+			uint32_t flags = model->Surfaces[node.Surf].PolyFlags;
+			if ((flags & 0x1000) == 0)
+				continue;
+			vec3 center(0.0f);
+			for (int v = 0; v < node.NumVertices; v++)
+				center += model->Points[model->Vertices[node.VertPool + v].Vertex];
+			center *= 1.0f / node.NumVertices;
+			if (length(center - origin) > range)
+				continue;
+			console->WriteOutput("node " + std::to_string(i) + " surf " + std::to_string(node.Surf) + " center (" + std::to_string((int)center.x) + "," + std::to_string((int)center.y) + "," + std::to_string((int)center.z) +
+				") normal (" + std::to_string(node.PlaneX) + "," + std::to_string(node.PlaneY) + "," + std::to_string(node.PlaneZ) + ") flags " + std::to_string(flags) + console->NewLine());
+			count++;
+		}
+		console->WriteOutput(std::to_string(count) + " climbable polygons" + console->NewLine());
+		return;
+	}
 	auto firstHit = [&](const vec3& from, const vec3& to) -> CollisionHit
 	{
 		CollisionHitList hits = pawn->XLevel()->Collision.Trace(from, to, height, radius, false, true, false);
@@ -34,9 +64,9 @@ void LedgesCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 
 	// Stand on the floor at points of a grid, walk a little in 8 directions and see if the wall that stops us is climbable
 	int found = 0;
-	for (float y = -range; y <= range && found < 60; y += 64.0f)
+	for (float y = -range; y <= range && found < 200; y += 64.0f)
 	{
-		for (float x = -range; x <= range && found < 60; x += 64.0f)
+		for (float x = -range; x <= range && found < 200; x += 64.0f)
 		{
 			vec3 high = origin + vec3(x, y, 256.0f);
 			vec3 low = origin + vec3(x, y, -512.0f);
@@ -67,11 +97,11 @@ void LedgesCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 				vec3 at = start + (end - start) * std::max(wall.Fraction - 0.02f, 0.0f);
 				vec3 delta;
 				Rotator facing(0, (int)(std::atan2(-wall.Normal.y, -wall.Normal.x) * 32768.0f / 3.14159265f), 0);
-				if (pawn->FindHP2Mount(pawn, at, facing, wall, delta))
+				if (pawn->FindHP2Mount(pawn, at, facing, wall, delta, all))
 				{
 					int yaw = (int)(std::atan2(-wall.Normal.y, -wall.Normal.x) * 32768.0f / 3.14159265f) & 0xffff;
 					console->WriteOutput("Location=(X=" + std::to_string(at.x) + ",Y=" + std::to_string(at.y) + ",Z=" + std::to_string(at.z) +
-						") Yaw=" + std::to_string(yaw) + " climb=" + std::to_string(delta.z) + console->NewLine());
+						") Yaw=" + std::to_string(yaw) + " climb=" + std::to_string(delta.z) + " flags=" + std::to_string(pawn->GetHitSurfaceFlags(wall)) + " node=" + std::to_string(wall.Node ? (int)(wall.Node - &pawn->XLevel()->Model->Nodes.front()) : -1) + " normal=(" + std::to_string(wall.Normal.x) + "," + std::to_string(wall.Normal.y) + "," + std::to_string(wall.Normal.z) + ")" + console->NewLine());
 					found++;
 					break;
 				}

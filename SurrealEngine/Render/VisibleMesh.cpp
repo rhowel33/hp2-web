@@ -603,11 +603,22 @@ bool VisibleMesh::DrawSkeletalMesh(VisibleFrame* frame, UActor* actor, UActor* l
 		UPawn* pawn = UObject::TryCast<UPawn>(actor);
 		weapon = pawn ? pawn->Weapon() : nullptr;
 		UMesh* weaponMesh = weapon && !weapon->bHidden() ? weapon->ThirdPersonMesh() : nullptr;
+		static PropertyDataOffset weaponLocOffset = actor->GetPropertyDataOffset("WeaponLoc");
+		static PropertyDataOffset weaponRotOffset = actor->GetPropertyDataOffset("WeaponRot");
 		mat4 weaponToMesh;
-		if (weaponMesh && mesh->GetWeaponToMesh(boneToMesh, weaponToMesh))
-			weaponMeshToWorld = ObjectToWorld * weaponToMesh * mat4::scale(weapon->DrawScale()) * weaponMesh->meshToObject;
+		if (weaponMesh && mesh->GetWeaponToMesh(boneToMesh, weaponToMesh) && weaponLocOffset.DataOffset != ~(size_t)0 && weaponRotOffset.DataOffset != ~(size_t)0)
+		{
+			// UActor::UpdateWeaponLocation set these from the weapon bone this tick
+			vec3 weaponLoc = pawn->Value<vec3>(weaponLocOffset);
+			Rotator weaponRot = pawn->Value<Rotator>(weaponRotOffset);
+			weaponMeshToWorld = mat4::translate(weaponLoc) * Coords::Rotation(weaponRot).ToMatrix() * mat4::scale(weapon->DrawScale()) * weaponMesh->meshToObject;
+			if (UObject::TryCast<USkeletalMesh>(weaponMesh))
+				weaponMeshToWorld = weaponMeshToWorld * mat4::scale(vec3(1.0f, -1.0f, 1.0f)); // Mirrored like every HP2 skeletal mesh
+		}
 		else
+		{
 			weapon = nullptr;
+		}
 	}
 
 	SetupLodMeshTextures(actor, mesh);

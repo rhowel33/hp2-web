@@ -370,21 +370,42 @@ bool USkeletalMesh::GetWeaponToMesh(const Array<mat4>& boneToMesh, mat4& weaponT
 
 mat4 USkeletalMesh::GetMeshToWorld(UActor* actor, UMesh* mesh)
 {
-	vec3 location = actor->Location() + actor->PrePivot();
 	bool hp2Skeletal = engine->LaunchInfo.IsHarryPotter2() && UObject::TryCast<USkeletalMesh>(mesh);
 	if (hp2Skeletal)
 	{
-		// HP2's skeletal meshes have their origin at the feet (bottom of the model), while an actor's Location is the
-		// center of its collision cylinder. Stand the model on the bottom of the cylinder.
-		location.z -= actor->CollisionHeight();
-	}
-	mat4 objectToWorld = mat4::translate(location) * Coords::Rotation(actor->Rotation()).ToMatrix() * mat4::scale(actor->DrawScale());
-	if (hp2Skeletal)
-	{
-		// HP2 mirrors its skeletal meshes in Y: harry's "RightHand" bone holds the wand in his right hand and the
-		// Whomping Willow's branches reach the twigs and the car the level puts at their ends only this way round
+		// HP2's USkeletalMesh::GetMeshCoords:
+		// - Y is mirrored (harry's "RightHand" bone holds the wand in his right hand, the Whomping Willow's branches
+		//   reach the twigs and the car the level puts at their ends)
+		// - Wideness / 128 scales X and Y
+		// - with bAlignBottom (while colliding with the world and moving) or bAlignBottomAlways the bottom of the mesh
+		//   is put 2.5 below the bottom of the collision cylinder; otherwise the mesh origin is at Location
+		// - PrePivot and SavedPrePivotZ move the mesh in the actor's own (rotated) space
+		static PropertyDataOffset widenessOffset = actor->GetPropertyDataOffset("Wideness");
+		static PropertyDataOffset alignBottomOffset = actor->GetPropertyDataOffset("bAlignBottom");
+		static PropertyDataOffset alignBottomAlwaysOffset = actor->GetPropertyDataOffset("bAlignBottomAlways");
+		static PropertyDataOffset collideTypeOffset = actor->GetPropertyDataOffset("CollideType");
+		static PropertyDataOffset savedPrePivotZOffset = actor->GetPropertyDataOffset("SavedPrePivotZ");
+		auto has = [](const PropertyDataOffset& o) { return o.DataOffset != ~(size_t)0; };
+
+		float wide = has(widenessOffset) ? actor->Value<uint8_t>(widenessOffset) * (1.0f / 128.0f) : 1.0f;
+		bool alignBottomAlways = has(alignBottomAlwaysOffset) && actor->BoolValue(alignBottomAlwaysOffset);
+		bool alignBottom = has(alignBottomOffset) && actor->BoolValue(alignBottomOffset);
+		uint8_t collideType = has(collideTypeOffset) ? actor->Value<uint8_t>(collideTypeOffset) : 0;
+
+		vec3 offset(0.0f);
+		if (alignBottomAlways || (alignBottom && actor->bCollideWorld() && actor->Physics() != PHYS_None && collideType != 3/*CT_Shape*/))
+			offset.z = (mesh->Origin.z - mesh->MeshBoundingBox.min.z) * mesh->Scale.z * actor->DrawScale() - (actor->CollisionHeight() + 2.5f);
+		offset += actor->PrePivot();
+		if (has(savedPrePivotZOffset))
+			offset.z += actor->Value<float>(savedPrePivotZOffset);
+
+		float drawScale = actor->DrawScale();
+		mat4 objectToWorld = mat4::translate(actor->Location()) * Coords::Rotation(actor->Rotation()).ToMatrix() * mat4::translate(offset) * mat4::scale(vec3(drawScale * wide, drawScale * wide, drawScale));
 		return objectToWorld * mesh->meshToObject * mat4::scale(vec3(1.0f, -1.0f, 1.0f));
 	}
+
+	vec3 location = actor->Location() + actor->PrePivot();
+	mat4 objectToWorld = mat4::translate(location) * Coords::Rotation(actor->Rotation()).ToMatrix() * mat4::scale(actor->DrawScale());
 	return objectToWorld * mesh->meshToObject;
 }
 

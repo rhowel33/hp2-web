@@ -817,15 +817,30 @@ vec3 UActor::BonePos(const NameString& Bone)
 	return (boneToWorld * vec4(0.0f, 0.0f, 0.0f, 1.0f)).xyz();
 }
 
+static Rotator ProperRotatorFromAxes(vec3 x, vec3 y, vec3 z);
+
 static Rotator RotatorFromAxes(vec3 x, vec3 y, vec3 z)
+{
+	// HP2's bones are mirrored (see USkeletalMesh::GetMeshToWorld). The original turns such a frame into a rotator with
+	// FCoords::OrthoRotation: yaw and pitch from X, roll from where Y and Z point. For a mirrored frame that comes out
+	// as the matching proper rotation turned half way round X. baseWand puts the wand tip and the spells at -Z of
+	// WeaponRot, so this decides which end of the wand they come out of.
+	if (dot(cross(x, y), z) < 0.0f)
+	{
+		Rotator r = ProperRotatorFromAxes(x, -y, z);
+		r.Roll = 32768 - r.Roll;
+		return r;
+	}
+	return ProperRotatorFromAxes(x, y, z);
+}
+
+static Rotator ProperRotatorFromAxes(vec3 x, vec3 y, vec3 z)
 {
 	// Yaw and pitch come from the X axis, roll from where the Y and Z axes ended up. The signs are picked by
 	// round-tripping through Coords::Rotation so this matches the engine's own rotator convention.
 	x = normalize(x);
 	y = normalize(y);
 	z = normalize(z);
-	if (dot(cross(x, y), z) < 0.0f) // Mirrored (HP2 skeletal meshes): keep forward and up
-		y = -y;
 	const float toUnreal = 32768.0f / 3.14159265359f;
 	int yaw = (int)std::round(std::atan2(x.y, x.x) * toUnreal);
 	int pitch = (int)std::round(std::atan2(x.z, std::sqrt(x.x * x.x + x.y * x.y)) * toUnreal);

@@ -160,7 +160,7 @@ uint32_t UActor::GetHitSurfaceFlags(const CollisionHit& hit)
 	return flags;
 }
 
-bool UActor::FindHP2Mount(UPawn* pawn, const vec3& location, const Rotator& rotation, const CollisionHit& wallHit, vec3& delta)
+bool UActor::FindHP2Mount(UPawn* pawn, const vec3& location, const Rotator& rotation, const CollisionHit& wallHit, vec3& delta, bool ignoreSurfaceFlags)
 {
 	static PropertyDataOffset mountOffset = pawn->GetPropertyDataOffset("MaxMountHeight");
 	if (mountOffset.DataOffset == ~(size_t)0)
@@ -175,7 +175,7 @@ bool UActor::FindHP2Mount(UPawn* pawn, const vec3& location, const Rotator& rota
 	if (dot(forward, wallHit.Normal) >= 0.0f)
 		return false;
 
-	if ((GetHitSurfaceFlags(wallHit) & PF_HP2Mountable) == 0)
+	if (!ignoreSurfaceFlags && (GetHitSurfaceFlags(wallHit) & PF_HP2Mountable) == 0)
 		return false;
 
 	vec3 into(-wallHit.Normal.x, -wallHit.Normal.y, 0.0f);
