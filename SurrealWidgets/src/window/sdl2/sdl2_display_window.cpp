@@ -3,6 +3,18 @@
 #include <vector>
 #include <string>
 #include <SDL2/SDL_vulkan.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten/html5.h>
+
+// In the browser the page layout decides the size of the canvas. Size the canvas pixels to match it
+static void FitCanvasToPage(SDL_Window* window)
+{
+	double width = 0.0, height = 0.0;
+	emscripten_get_element_css_size("#canvas", &width, &height);
+	if (width >= 1.0 && height >= 1.0)
+		SDL_SetWindowSize(window, (int)width, (int)height);
+}
+#endif
 
 Uint32 SDL2DisplayWindow::PaintEventNumber = 0xffffffff;
 bool SDL2DisplayWindow::ExitRunLoop;
@@ -98,6 +110,11 @@ void SDL2DisplayWindow::SetWindowIcon(const std::vector<std::shared_ptr<Image>>&
 
 void SDL2DisplayWindow::SetClientFrame(const Rect& box)
 {
+#ifdef __EMSCRIPTEN__
+	FitCanvasToPage(Handle.window);
+	return;
+#endif
+
 	// Is there a way to set both in one call?
 
 	double uiscale = GetDpiScale();
@@ -118,7 +135,12 @@ void SDL2DisplayWindow::Show()
 void SDL2DisplayWindow::ShowFullscreen()
 {
 	SDL_ShowWindow(Handle.window);
+#ifdef __EMSCRIPTEN__
+	// Browsers only allow fullscreen from a click, so leave that to the page
+	FitCanvasToPage(Handle.window);
+#else
 	SDL_SetWindowFullscreen(Handle.window, SDL_WINDOW_FULLSCREEN_DESKTOP);
+#endif
 	isFullscreen = true;
 }
 
