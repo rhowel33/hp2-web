@@ -51,6 +51,31 @@ void UActor::TickMovingBrush(float elapsed)
 			if (moverPhysRate <= 0.0f)
 				break;
 
+			// HP2: a mover that collides with the world falls while it moves (a GridMover pushed off a ledge). Its path
+			// moves down with it.
+			bool hp2 = engine->LaunchInfo.IsHarryPotter2();
+			int keyIndex = clamp((int)mover->KeyNum(), 0, 7);
+			bool falling = false;
+			if (hp2 && bCollideWorld() && Region().Zone)
+			{
+				vec3 gravity = Region().Zone->ZoneGravity();
+				float gravitySquared = dot(gravity, gravity);
+				if (gravitySquared > 0.0f)
+				{
+					vec3 fall = gravity * (dot(gravity, Velocity()) / gravitySquared * timeLeft) + gravity * (0.5f * timeLeft * timeLeft);
+					Velocity() += gravity * timeLeft;
+					vec3 start = Location();
+					CollisionHit fallHit = TryMove(fall);
+					if (fallHit.Fraction > 0.0f)
+					{
+						vec3 moved = Location() - start;
+						mover->KeyPos()[keyIndex] += moved;
+						mover->OldPos() += moved;
+						falling = true;
+					}
+				}
+			}
+
 			float physAlpha = moverPhysAlpha;
 			float physRate = moverPhysRate;
 
@@ -69,7 +94,6 @@ void UActor::TickMovingBrush(float elapsed)
 			if (mover->MoverGlideType() == 1/*MV_GlideByTime*/)
 				t = smoothstep(0.0f, 1.0f, t);
 
-			int keyIndex = clamp((int)mover->KeyNum(), 0, 7);
 			vec3 oldpos = mover->OldPos();
 			vec3 basepos = mover->BasePos();
 			vec3 keypos = mover->KeyPos()[keyIndex];
@@ -84,7 +108,39 @@ void UActor::TickMovingBrush(float elapsed)
 
 			// LogMessage("Moving brush: " + std::to_string(t) + " key=" + std::to_string(keyIndex) +" keypos=(" + std::to_string(keypos.x) + "," + std::to_string(keypos.y) + "," + std::to_string(keypos.z) + ")");
 
-			if (TryMove(targetPos - Location()).Fraction == 1.0f)
+			if (hp2)
+			{
+				// HP2's physMovingBrush: progress as far as the move got. When the mover is blocked it stops and remembers
+				// where and against what (GridMover reads HitNormal); when it arrives, KeyFrameReached.
+				CollisionHit hit = TryMove(targetPos - Location());
+				if (hit.Fraction > 0.0f)
+				{
+					SetRotation(targetRotation);
+					moverPhysAlpha += (physAlpha - moverPhysAlpha) * hit.Fraction;
+				}
+				if (!falling)
+				{
+					if (hit.Fraction >= 1.0f)
+					{
+						if (moverPhysAlpha >= 1.0f)
+						{
+							bInterpolating() = false;
+							CallEvent(this, "KeyFrameReached");
+						}
+					}
+					else
+					{
+						bInterpolating() = false;
+						static PropertyDataOffset hitPositionOffset = GetPropertyDataOffset("HitPosition");
+						static PropertyDataOffset hitNormalOffset = GetPropertyDataOffset("HitNormal");
+						if (hitPositionOffset.DataOffset != ~(size_t)0)
+							Value<vec3>(hitPositionOffset) = Location();
+						if (hitNormalOffset.DataOffset != ~(size_t)0)
+							Value<vec3>(hitNormalOffset) = hit.Normal;
+					}
+				}
+			}
+			else if (TryMove(targetPos - Location()).Fraction == 1.0f)
 			{
 				SetRotation(targetRotation);
 				moverPhysAlpha = physAlpha;

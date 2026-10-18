@@ -9,6 +9,9 @@
 #include "Packages/Engine/Actors/UActor.h"
 #include "Packages/Engine/Resources/Level/ULevel.h"
 #include "Packages/Engine/Resources/Mesh/UMesh.h"
+#include "Packages/Engine/Resources/Level/UModel.h"
+#include "Packages/Engine/Actors/Brush/UBrush.h"
+#include "Math/coords.h"
 
 PropsCommandlet::PropsCommandlet()
 {
@@ -121,6 +124,30 @@ void PropsCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 		}
 		if (hits.empty())
 			console->WriteOutput("    no hits" + console->NewLine());
+		return;
+	}
+
+	// "props <actor> bounds": where a brush actor (a mover) is in the world, the way the collision code places it
+	if (words.size() == 2 && words[1] == "bounds")
+	{
+		UBrush* brush = UObject::TryCast<UBrush>(found);
+		UModel* model = found->Brush();
+		if (!brush || !model || model->Points.empty())
+		{
+			console->WriteOutput("    not a brush" + console->NewLine());
+			return;
+		}
+		mat4 rotate = Coords::Rotation(found->Rotation()).ToMatrix();
+		vec3 scale = brush->MainScale().Scale;
+		vec3 bmin(1e9f), bmax(-1e9f);
+		for (const vec3& p : model->Points)
+		{
+			vec3 world = found->Location() + (rotate * vec4((p - found->PrePivot()) * scale, 1.0f)).xyz();
+			bmin = vec3(std::min(bmin.x, world.x), std::min(bmin.y, world.y), std::min(bmin.z, world.z));
+			bmax = vec3(std::max(bmax.x, world.x), std::max(bmax.y, world.y), std::max(bmax.z, world.z));
+		}
+		console->WriteOutput("    from (" + std::to_string((int)bmin.x) + "," + std::to_string((int)bmin.y) + "," + std::to_string((int)bmin.z) + ") to (" +
+			std::to_string((int)bmax.x) + "," + std::to_string((int)bmax.y) + "," + std::to_string((int)bmax.z) + ")" + console->NewLine());
 		return;
 	}
 

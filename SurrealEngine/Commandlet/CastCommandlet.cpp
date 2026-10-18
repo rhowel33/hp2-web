@@ -265,3 +265,47 @@ void CastCommandlet::OnPrintHelp(DebuggerApp* console)
 {
 	console->WriteOutput("cast <actor> [spell class] [near] [noaim]   e.g. cast GridMover0 spellFlipendo near" + console->NewLine());
 }
+
+TraceCommandlet::TraceCommandlet()
+{
+	SetLongFormName("trace");
+	SetShortDescription("Log what the next spawned actor of a class runs into, touches and is destroyed by");
+}
+
+void TraceCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
+{
+	std::string className = args.substr(0, args.find(' '));
+	std::string targetName = args.find(' ') == std::string::npos ? std::string() : args.substr(args.find(' ') + 1);
+	if (className.empty())
+	{
+		OnPrintHelp(console);
+		return;
+	}
+	UClass* cls = engine->packages->FindClass(className.find('.') == std::string::npos ? "HGame." + className : className);
+	if (!cls)
+		cls = engine->packages->FindClass("Engine." + className);
+	if (!cls)
+	{
+		console->WriteOutput("No class named " + className + console->NewLine());
+		return;
+	}
+	UActor::DebugTraceNextSpawn = cls;
+	UActor::DebugTraceLastTouch.clear();
+	UActor::DebugTraceDestroyedBy.clear();
+	UActor::DebugTraceTarget = nullptr;
+	if (!targetName.empty())
+	{
+		NameString name(targetName);
+		for (UActor* actor : engine->Level->Actors)
+		{
+			if (actor && actor->Name == name)
+				UActor::DebugTraceTarget = actor;
+		}
+	}
+	console->WriteOutput("Tracing the next " + cls->Name.ToString() + (UActor::DebugTraceTarget ? ", and bumps on " + UActor::DebugTraceTarget->Name.ToString() : std::string()) + console->NewLine());
+}
+
+void TraceCommandlet::OnPrintHelp(DebuggerApp* console)
+{
+	console->WriteOutput("trace <class> [target actor]   e.g. trace baseSpell GridMover1" + console->NewLine());
+}

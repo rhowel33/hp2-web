@@ -7,6 +7,8 @@
 #include "Packages/Engine/Actors/UProjectile.h"
 #include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
 #include "Packages/Engine/Actors/Brush/UBrush.h"
+#include "Packages/Engine/Actors/Brush/UMover.h"
+#include "Math/coords.h"
 #include "Packages/Engine/Actors/Info/ULevelInfo.h"
 #include "Packages/Engine/Resources/Level/ULevel.h"
 #include "Packages/Engine/Resources/Level/UModel.h"
@@ -420,6 +422,41 @@ bool UActor::IsBlockedByHP2(UActor* other)
 		(blockedLikePlayer(other) ? bBlockPlayers() : bBlockActors());
 }
 
+// HP2's MoveActor also sweeps movers along their moves: the brush's bounding box (shrunk by 0.51) against the actors
+// when the mover collides with actors, and against the level when it collides with the world (GridMovers do, so they
+// stop at the walls of their puzzle). Movers whose MoverEncroachType is one of HP2's "Really" ones (4 and up) don't
+// sweep and only encroach, like in other UE1 games. The move stops at the first thing the mover is blocked by.
+CollisionHit UActor::SweepHP2Mover(const vec3& delta)
+{
+	UMover* mover = UObject::TryCast<UMover>(this);
+	UModel* model = Brush();
+	if (!mover || !model || model->Points.empty() || mover->MoverEncroachType() > 3 || !(bCollideActors() || bCollideWorld()))
+		return {};
+
+	mat4 rotate = Coords::Rotation(Rotation()).ToMatrix();
+	vec3 scale = mover->MainScale().Scale;
+	vec3 bmin(1e9f), bmax(-1e9f);
+	for (const vec3& p : model->Points)
+	{
+		vec3 world = Location() + (rotate * vec4((p - PrePivot()) * scale, 1.0f)).xyz();
+		bmin = vec3(std::min(bmin.x, world.x), std::min(bmin.y, world.y), std::min(bmin.z, world.z));
+		bmax = vec3(std::max(bmax.x, world.x), std::max(bmax.y, world.y), std::max(bmax.z, world.z));
+	}
+	vec3 center = (bmin + bmax) * 0.5f;
+	vec3 extent = (bmax - bmin) * 0.5f - 0.51f;
+	if (extent.x <= 0.0f || extent.y <= 0.0f || extent.z <= 0.0f)
+		return {};
+
+	// The collision system sweeps boxes with a square base, which fits the square GridMover blocks
+	for (const CollisionHit& hit : XLevel()->Collision.Trace(center, center + delta, extent.z, std::max(extent.x, extent.y), bCollideActors(), bCollideWorld(), false))
+	{
+		if (hit.Actor == this || (hit.Actor && (hit.Actor->IsBasedOn(this) || !IsBlockedByHP2(hit.Actor))))
+			continue;
+		return hit;
+	}
+	return {};
+}
+
 CollisionHit UActor::TryMove(const vec3& delta, bool dryRun, bool isOwnBaseBlocking)
 {
 	// Static and non-movable objects can't move
@@ -474,6 +511,10 @@ CollisionHit UActor::TryMove(const vec3& delta, bool dryRun, bool isOwnBaseBlock
 				}
 			}
 		}
+	}
+	else if (engine->LaunchInfo.IsHarryPotter2())
+	{
+		blockingHit = SweepHP2Mover(delta);
 	}
 
 	if (dryRun)
