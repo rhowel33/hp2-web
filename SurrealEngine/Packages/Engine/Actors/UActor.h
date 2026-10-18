@@ -446,6 +446,14 @@ public:
 	bool TraceThisActor(vec3& TraceEnd, vec3 TraceStart, vec3* HitLocation, vec3* HitNormal, std::optional<vec3> Extent);
 
 	CollisionHit TryMove(const vec3& delta, bool dryRun = false, bool isOwnBaseBlocking = true);
+	bool IsBlockedByHP2(UActor* other);
+
+	// Debugger: log what one actor runs into, touches and is destroyed by (the "cast" command follows its spell)
+	static UActor* DebugTraceActor;
+	static UClass* DebugTraceNextSpawn;
+	static UActor* DebugTraceTarget; // Bumps it gets are logged too
+	static std::string DebugTraceLastTouch, DebugTraceDestroyedBy;
+	static void DebugTrace(const std::string& text);
 	CollisionHit TryMoveSmooth(const vec3& delta);
 	bool Move(const vec3& delta);
 	bool MoveSmooth(const vec3& delta);

@@ -28,6 +28,12 @@ void UActor::Touch(UActor* actor)
 	if (bDeleteMe() || actor->bDeleteMe())
 		return;
 
+	if (DebugTraceActor && (this == DebugTraceActor || actor == DebugTraceActor))
+	{
+		DebugTraceLastTouch = (this == DebugTraceActor ? actor : this)->Name.ToString();
+		DebugTrace("touches " + DebugTraceLastTouch);
+	}
+
 	if (engine->LaunchInfo.IsUnrealTournament_469())
 	{
 		auto TouchingArray = Touching_UT469();

@@ -3,6 +3,7 @@
 #include "Package.h"
 #include <string.h>
 #include "Utils/Exception.h"
+#include "Utils/UTF16.h"
 
 enum class ObjectFlags : uint32_t;
 class UClass;
@@ -88,8 +89,19 @@ public:
 		if (GetVersion() >= 64)
 		{
 			int len = ReadIndex();
-			if (len < 0 || len > 1024 * 1024)
+			if (len < -1024 * 1024 || len > 1024 * 1024)
 				Exception::Throw("ObjectStream::ReadString: Invalid size in " + package->GetPackageName().ToString());
+			if (len < 0)
+			{
+				// A negative length is a string of that many UTF-16 characters, terminator included (HP2's cutscene
+				// scripts in Grandstaircase_hub, for example)
+				std::wstring s;
+				for (int i = 0; i < -len; i++)
+					s.push_back((wchar_t)ReadUInt16());
+				while (!s.empty() && s.back() == 0)
+					s.pop_back();
+				return from_utf16(s);
+			}
 			Array<char> s;
 			s.resize(len);
 			ReadBytes(s.data(), (int)s.size());

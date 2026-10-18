@@ -42,7 +42,8 @@ void UActor::TickProjectile(float elapsed)
 
 	CollisionHit hit = TryMove(Velocity() * elapsed);
 
-	if (hit.Fraction < 1.0f && !hit.Actor && !bDeleteMe() && !bJustTeleported())
+	// HP2's physProjectile also calls HitWall for actors it is blocked by, such as movers (a Flipendo on a GridMover)
+	if (hit.Fraction < 1.0f && (!hit.Actor || engine->LaunchInfo.IsHarryPotter2()) && !bDeleteMe() && !bJustTeleported())
 	{
 		CallEvent(this, EventName::HitWall, { ExpressionValue::VectorValue(hit.Normal), ExpressionValue::ObjectValue(hit.Actor ? hit.Actor : Level()) });
 	}

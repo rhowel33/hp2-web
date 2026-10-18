@@ -3,6 +3,7 @@
 #include "GameFolder.h"
 #include "Commandlet/Commandlet.h"
 #include <fstream>
+#include <functional>
 
 class Frame;
 class UObject;
@@ -35,6 +36,9 @@ public:
 	static std::string InputNewLine();
 
 	bool ResumeProgram = false;
+
+	// Called after every game frame until they return false (e.g. "cast" following the spell it fired)
+	Array<std::function<bool()>> FrameWatchers;
 
 private:
 	void CreateCommandlets();

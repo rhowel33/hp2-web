@@ -5,6 +5,7 @@
 #include "PackageWriter.h"
 #include "Packages/Core/UObject.h"
 #include "Utils/File.h"
+#include "Utils/UTF16.h"
 #include <cstring>
 
 PackageStream::PackageStream(Package* package, std::shared_ptr<File> file) : package(package), file(file)
@@ -112,6 +113,16 @@ std::string PackageStream::ReadString()
 	if (GetVersion() >= 64)
 	{
 		int len = ReadIndex();
+		if (len < 0)
+		{
+			// A negative length is a string of that many UTF-16 characters, terminator included
+			std::wstring s;
+			for (int i = 0; i < -len; i++)
+				s.push_back((wchar_t)ReadUInt16());
+			while (!s.empty() && s.back() == 0)
+				s.pop_back();
+			return from_utf16(s);
+		}
 		Array<char> s;
 		s.resize(len);
 		ReadBytes(s.data(), (int)s.size());

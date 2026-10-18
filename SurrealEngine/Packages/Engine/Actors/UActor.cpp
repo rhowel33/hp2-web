@@ -17,6 +17,16 @@
 #include "VM/ScriptCall.h"
 #include "VM/Frame.h"
 
+UActor* UActor::DebugTraceActor = nullptr;
+UClass* UActor::DebugTraceNextSpawn = nullptr;
+UActor* UActor::DebugTraceTarget = nullptr;
+std::string UActor::DebugTraceLastTouch, UActor::DebugTraceDestroyedBy;
+
+void UActor::DebugTrace(const std::string& text)
+{
+	LogMessage("[trace " + DebugTraceActor->Name.ToString() + "] " + text);
+}
+
 UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std::optional<NameString> SpawnTag, std::optional<vec3> SpawnLocation, std::optional<Rotator> SpawnRotation)
 {
 	if (!SpawnClass || SpawnClass->ClsFlags & ClassFlags::Abstract)
@@ -63,6 +73,13 @@ UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std
 	actor->Index = (int)XLevel()->Actors.size();
 	XLevel()->Actors.push_back(actor);
 	XLevel()->Collision.AddToCollision(actor);
+
+	if (DebugTraceNextSpawn && actor->IsA(DebugTraceNextSpawn->Name))
+	{
+		DebugTraceActor = actor;
+		DebugTraceNextSpawn = nullptr;
+		DebugTrace("spawned at (" + std::to_string(location.x) + "," + std::to_string(location.y) + "," + std::to_string(location.z) + ")");
+	}
 
 	actor->SetOwner(SpawnOwner.has_value() && SpawnOwner.value() ? *SpawnOwner : nullptr);
 
@@ -121,6 +138,17 @@ bool UActor::Destroy()
 		return false;
 	if (bDeleteMe())
 		return true;
+
+	if (this == DebugTraceActor)
+	{
+		// The script line that called Destroy: the first frame below Actor.Destroy itself
+		DebugTraceDestroyedBy = Frame::Callstack.empty() ? "engine" : Frame::GetCallstack();
+		size_t first = DebugTraceDestroyedBy.find('\n');
+		if (first != std::string::npos)
+			DebugTraceDestroyedBy = DebugTraceDestroyedBy.substr(first + 1, DebugTraceDestroyedBy.find('\n', first + 1) - first - 1);
+		DebugTrace("destroyed" + std::string(Frame::Callstack.empty() ? "" : ", from script:\n" + Frame::GetCallstack()));
+		DebugTraceActor = nullptr;
+	}
 
 	bDeleteMe() = true;
 

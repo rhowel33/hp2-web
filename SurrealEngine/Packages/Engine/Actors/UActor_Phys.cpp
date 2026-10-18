@@ -6,6 +6,7 @@
 #include "Engine.h"
 #include "Packages/Engine/Actors/UProjectile.h"
 #include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
+#include "Packages/Engine/Actors/Brush/UBrush.h"
 #include "Packages/Engine/Actors/Info/ULevelInfo.h"
 #include "Packages/Engine/Resources/Level/ULevel.h"
 #include "Packages/Engine/Resources/Level/UModel.h"
@@ -402,6 +403,23 @@ bool UActor::TraceThisActor(vec3& TraceEnd, vec3 TraceStart, vec3* HitLocation, 
 	return true;
 }
 
+// HP2's AActor::IsBlockedBy: whether this actor and another stop each other instead of touching
+bool UActor::IsBlockedByHP2(UActor* other)
+{
+	auto isPlayer = [](UActor* actor) { UPlayerPawn* player = UObject::TryCast<UPlayerPawn>(actor); return player && player->Player(); };
+	auto blockedLikePlayer = [&](UActor* actor) { return isPlayer(actor) || UObject::TryCast<UProjectile>(actor); };
+
+	// Brushes (movers) block whatever collides with the world, as the level does
+	if (other->Brush() && UObject::TryCast<UBrush>(other))
+		return bCollideWorld() && (isPlayer(this) ? other->bBlockPlayers() : other->bBlockActors());
+	if (Brush() && UObject::TryCast<UBrush>(this))
+		return other->bCollideWorld() && (isPlayer(other) ? bBlockPlayers() : bBlockActors());
+
+	// The player and projectiles are blocked by bBlockPlayers, everything else by bBlockActors
+	return (blockedLikePlayer(this) ? other->bBlockPlayers() : other->bBlockActors()) &&
+		(blockedLikePlayer(other) ? bBlockPlayers() : bBlockActors());
+}
+
 CollisionHit UActor::TryMove(const vec3& delta, bool dryRun, bool isOwnBaseBlocking)
 {
 	// Static and non-movable objects can't move
@@ -418,6 +436,14 @@ CollisionHit UActor::TryMove(const vec3& delta, bool dryRun, bool isOwnBaseBlock
 
 	// Analyze what we will hit if we move as requested and stop if it is the level or a blocking actor
 	bool useBlockPlayers = UObject::TryCast<UPlayerPawn>(this) || UObject::TryCast<UProjectile>(this);
+	auto blocks = [&](UActor* other) -> bool
+	{
+		if (engine->LaunchInfo.IsHarryPotter2())
+			return IsBlockedByHP2(other);
+		if (useBlockPlayers || UObject::TryCast<UPlayerPawn>(other) || UObject::TryCast<UProjectile>(other))
+			return other->bBlockPlayers() && bBlockPlayers();
+		return other->bBlockActors() && bBlockActors();
+	};
 	CollisionHit blockingHit;
 	CollisionHitList hits;
 	if (!Brush())
@@ -432,11 +458,7 @@ CollisionHit UActor::TryMove(const vec3& delta, bool dryRun, bool isOwnBaseBlock
 			{
 				if (hit.Actor)
 				{
-					bool isBlocking;
-					if (useBlockPlayers || UObject::TryCast<UPlayerPawn>(hit.Actor) || UObject::TryCast<UProjectile>(hit.Actor))
-						isBlocking = hit.Actor->bBlockPlayers() && bBlockPlayers();
-					else
-						isBlocking = hit.Actor->bBlockActors() && bBlockActors();
+					bool isBlocking = blocks(hit.Actor);
 
 					// We never hit ourselves or anything moving along with us
 					if (isBlocking && (isOwnBaseBlocking || !hit.Actor->IsBasedOn(this)) && !IsBasedOn(hit.Actor))
@@ -482,11 +504,7 @@ CollisionHit UActor::TryMove(const vec3& delta, bool dryRun, bool isOwnBaseBlock
 			if (actor == this || actor->Brush())
 				continue;
 
-			bool isBlocking;
-			if (useBlockPlayers || UObject::TryCast<UPlayerPawn>(actor) || UObject::TryCast<UProjectile>(actor))
-				isBlocking = actor->bBlockPlayers() && bBlockPlayers();
-			else
-				isBlocking = actor->bBlockActors() && bBlockActors();
+			bool isBlocking = blocks(actor);
 
 			if (isBlocking)
 			{
@@ -509,20 +527,22 @@ CollisionHit UActor::TryMove(const vec3& delta, bool dryRun, bool isOwnBaseBlock
 			if (actor == this)
 				continue;
 
-			bool isBlocking;
-			if (useBlockPlayers || UObject::TryCast<UPlayerPawn>(actor) || UObject::TryCast<UProjectile>(actor))
-				isBlocking = actor->bBlockPlayers() && bBlockPlayers();
-			else
-				isBlocking = actor->bBlockActors() && bBlockActors();
+			bool isBlocking = blocks(actor);
 
 			if (isBlocking)
 				CallEvent(actor, EventName::EncroachedBy, { ExpressionValue::ObjectValue(this) }).ToBool();
 		}
 	}
 
+	if (this == DebugTraceActor && blockingHit.Fraction < 1.0f)
+		DebugTrace("blocked by " + (blockingHit.Actor ? blockingHit.Actor->Name.ToString() : std::string("the level")) + " after " + std::to_string(blockingHit.Fraction) +
+			" of the move, normal (" + std::to_string(blockingHit.Normal.x) + "," + std::to_string(blockingHit.Normal.y) + "," + std::to_string(blockingHit.Normal.z) + ")");
+
 	// Send bump notification if we hit an actor
 	if (blockingHit.Actor)
 	{
+		if (DebugTraceTarget && blockingHit.Actor == DebugTraceTarget)
+			LogMessage("[trace] " + DebugTraceTarget->Name.ToString() + " bumped by " + Name.ToString());
 		if (!blockingHit.Actor->IsBasedOn(this))
 		{
 			CallEvent(blockingHit.Actor, EventName::Bump, { ExpressionValue::ObjectValue(this) });
@@ -539,12 +559,7 @@ CollisionHit UActor::TryMove(const vec3& delta, bool dryRun, bool isOwnBaseBlock
 		if (hit.Actor && !hit.Actor->IsBasedOn(this) && !IsBasedOn(hit.Actor) && bCollideActors() && hit.Actor->bCollideActors())
 		{
 			// We can't touch stuff we are blocked by
-			bool isBlocking;
-			if (useBlockPlayers || UObject::TryCast<UPlayerPawn>(hit.Actor) || UObject::TryCast<UProjectile>(hit.Actor))
-				isBlocking = hit.Actor->bBlockPlayers() && bBlockPlayers();
-			else
-				isBlocking = hit.Actor->bBlockActors() && bBlockActors();
-			if (!isBlocking)
+			if (!blocks(hit.Actor))
 				Touch(hit.Actor);
 		}
 	}

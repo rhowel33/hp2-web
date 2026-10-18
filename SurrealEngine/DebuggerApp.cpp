@@ -14,6 +14,7 @@
 #include "Commandlet/FrontEndCommandlet.h"
 #include "Commandlet/SkelInfoCommandlet.h"
 #include "Commandlet/LedgesCommandlet.h"
+#include "Commandlet/CastCommandlet.h"
 #include "Commandlet/NativeLayoutCommandlet.h"
 #include "Commandlet/InputCommandlet.h"
 #include "Commandlet/PropsCommandlet.h"
@@ -86,7 +87,17 @@ int DebuggerApp::Main(Array<std::string> args)
 		Frame::RunDebugger = [this]() { FrameDebugBreak(); };
 
 		Engine engine(launchinfo);
-		engine.tickDebugger = [&]() { Tick(); };
+		engine.tickDebugger = [&]()
+		{
+			for (size_t i = 0; i < FrameWatchers.size();)
+			{
+				if (FrameWatchers[i]())
+					i++;
+				else
+					FrameWatchers.erase(FrameWatchers.begin() + i);
+			}
+			Tick();
+		};
 
 		WritePrompt();
 		while (!ExitRequested)
@@ -110,6 +121,7 @@ void DebuggerApp::CreateCommandlets()
 	Commandlets.push_back(std::make_unique<FrontEndCommandlet>());
 	Commandlets.push_back(std::make_unique<SkelInfoCommandlet>());
 	Commandlets.push_back(std::make_unique<LedgesCommandlet>());
+	Commandlets.push_back(std::make_unique<CastCommandlet>());
 	Commandlets.push_back(std::make_unique<NativeLayoutCommandlet>());
 	Commandlets.push_back(std::make_unique<InputCommandlet>());
 	Commandlets.push_back(std::make_unique<PropsCommandlet>());
