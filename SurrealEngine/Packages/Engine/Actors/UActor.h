@@ -589,8 +589,8 @@ public:
 	// HP2 climbing: physics finds ledges and calls Pawn.Mount, and the climb anims (played with RootBone 'Move')
 	// move the actor by their root bone's motion
 	bool TryHP2Mount(UPawn* pawn, const CollisionHit& hit);
-	bool FindHP2Mount(UPawn* pawn, const vec3& location, const Rotator& rotation, const CollisionHit& wallHit, vec3& delta, bool ignoreSurfaceFlags = false);
-	uint32_t GetHitSurfaceFlags(const CollisionHit& hit);
+	bool FindHP2Mount(UPawn* pawn, const vec3& location, const Rotator& rotation, const CollisionHit& wallHit, vec3& delta, bool ignoreSurfaceFlags = false, std::string* debug = nullptr);
+	uint32_t GetHitSurfaceFlags(const CollisionHit& hit, const vec3& hitLocation, float tolerance);
 	void StartRootMotion(const NameString& sequence);
 	void TickRootMotion();
 	bool RootMotionActive = false;

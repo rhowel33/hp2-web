@@ -124,7 +124,11 @@ void UActor::TickLadder(float elapsed)
 // pawn faces it, and there is a ledge at most MaxMountHeight up that it can rise to and then move over.
 const uint32_t PF_HP2Mountable = 0x00001000;
 
-uint32_t UActor::GetHitSurfaceFlags(const CollisionHit& hit)
+// HP2's lookup of the polygon a pawn bumped into (what APawn::Mount reads the poly flags from). The trace only says
+// which plane was hit, and every polygon on a plane is chained to it through iPlane, whichever way it faces. The
+// polygon that was hit is the first on the chain that faces the way of the hit and contains the location of the hit,
+// give or take the tolerance (Mount uses the pawn's largest extent). Movers are searched in their brush's own space.
+uint32_t UActor::GetHitSurfaceFlags(const CollisionHit& hit, const vec3& hitLocation, float tolerance)
 {
 	UModel* model = hit.Actor ? hit.Actor->Brush() : XLevel()->Model;
 	if (!model || !hit.Node || model->Nodes.empty())
@@ -132,15 +136,23 @@ uint32_t UActor::GetHitSurfaceFlags(const CollisionHit& hit)
 	if (hit.Node < &model->Nodes.front() || hit.Node > &model->Nodes.back())
 		return 0;
 
-	auto surfaceFlags = [&](const BspNode* node) -> uint32_t
+	vec3 location = hitLocation;
+	vec3 normal = hit.Normal;
+	if (UMover* mover = UObject::TryCast<UMover>(hit.Actor))
 	{
-		return node->Surf >= 0 && node->Surf < (int)model->Surfaces.size() ? model->Surfaces[node->Surf].PolyFlags : 0;
-	};
+		// The inverse of what TraceTest does to trace a mover's brush
+		mat4 rotateWorldToObj = mat4::transpose(Coords::Rotation(mover->Rotation()).ToMatrix());
+		vec3 scale = mover->MainScale().Scale;
+		location = (rotateWorldToObj * vec4(location - mover->Location(), 1.0f)).xyz() / scale + mover->PrePivot();
+		normal = normalize((rotateWorldToObj * vec4(normal * scale, 1.0f)).xyz());
+	}
 
-	// The hit names the node whose collision hull was touched; prefer the surface of the hull plane that was hit
-	uint32_t flags = surfaceFlags(hit.Node);
+	// The trace reports the leaf whose collision hull it entered. The plane it hit is the hull plane facing the way of
+	// the hit that the location is furthest out of (the leaf itself if none faces that way, as when a bevel was hit).
+	int planeIndex = (int)(hit.Node - &model->Nodes.front());
 	if (hit.Node->CollisionBound >= 0 && hit.Node->CollisionBound < (int)model->LeafHulls.size())
 	{
+		float furthest = -1e30f;
 		const int32_t* hullIndexList = &model->LeafHulls[hit.Node->CollisionBound];
 		for (int i = 0; hullIndexList[i] >= 0; i++)
 		{
@@ -150,32 +162,77 @@ uint32_t UActor::GetHitSurfaceFlags(const CollisionHit& hit)
 			if (hullIndex < 0 || hullIndex >= (int)model->Nodes.size())
 				continue;
 			const BspNode& planeNode = model->Nodes[hullIndex];
-			vec3 normal(planeNode.PlaneX, planeNode.PlaneY, planeNode.PlaneZ);
-			if (flip)
-				normal = -normal;
-			if (dot(normal, hit.Normal) > 0.99f)
-				return surfaceFlags(&planeNode) | (flags & PF_HP2Mountable);
+			float sign = flip ? -1.0f : 1.0f;
+			vec3 planeNormal = vec3(planeNode.PlaneX, planeNode.PlaneY, planeNode.PlaneZ) * sign;
+			float distance = dot(planeNormal, location) - planeNode.PlaneW * sign;
+			if (dot(planeNormal, normal) > 0.99f && distance > furthest)
+			{
+				furthest = distance;
+				planeIndex = hullIndex;
+			}
 		}
 	}
-	return flags;
+
+	auto contains = [&](const BspNode& node, const vec3& planeNormal)
+	{
+		// Inside every edge, give or take the tolerance. The winding is taken to be the other way round if the point
+		// is outside the first edge.
+		float side = 1.0f;
+		vec3 prev = model->Points[model->Vertices[node.VertPool + node.NumVertices - 1].Vertex];
+		for (int i = 0; i < node.NumVertices; i++)
+		{
+			vec3 cur = model->Points[model->Vertices[node.VertPool + i].Vertex];
+			vec3 edgeNormal = cross(planeNormal, cur - prev);
+			if (dot(edgeNormal, edgeNormal) >= 1e-8f)
+				edgeNormal = normalize(edgeNormal);
+			if (dot(location - cur, edgeNormal) * side < -tolerance)
+			{
+				if (i != 0)
+					return false;
+				side = -1.0f;
+			}
+			prev = cur;
+		}
+		return true;
+	};
+
+	for (int index = planeIndex, count = 0; index >= 0 && index < (int)model->Nodes.size() && count < (int)model->Nodes.size(); index = model->Nodes[index].Plane, count++)
+	{
+		const BspNode& node = model->Nodes[index];
+		vec3 planeNormal(node.PlaneX, node.PlaneY, node.PlaneZ);
+		if (node.NumVertices > 0 && dot(planeNormal, normal) >= 0.99f && contains(node, planeNormal))
+			return node.Surf >= 0 && node.Surf < (int)model->Surfaces.size() ? model->Surfaces[node.Surf].PolyFlags : 0;
+	}
+	return 0;
 }
 
-bool UActor::FindHP2Mount(UPawn* pawn, const vec3& location, const Rotator& rotation, const CollisionHit& wallHit, vec3& delta, bool ignoreSurfaceFlags)
+bool UActor::FindHP2Mount(UPawn* pawn, const vec3& location, const Rotator& rotation, const CollisionHit& wallHit, vec3& delta, bool ignoreSurfaceFlags, std::string* debug)
 {
+	// The debugger's "ledges probe" asks why a wall can't be climbed
+	auto note = [&](const auto& text) { if (debug) *debug += text() + "\n"; };
+	auto vecstr = [](const vec3& v) { return "(" + std::to_string((int)v.x) + "," + std::to_string((int)v.y) + "," + std::to_string((int)v.z) + ")"; };
 	static PropertyDataOffset mountOffset = pawn->GetPropertyDataOffset("MaxMountHeight");
 	if (mountOffset.DataOffset == ~(size_t)0)
 		return false;
 	float maxMount = pawn->Value<float>(mountOffset);
 	if (maxMount <= 0.0f || wallHit.Normal.z <= -0.1f || wallHit.Normal.z >= 0.7f)
+	{
+		note([&] { return "wall normal z " + std::to_string(wallHit.Normal.z) + " or MaxMountHeight " + std::to_string(maxMount) + " rejected"; });
 		return false;
+	}
 
 	// Facing the wall
 	vec3 forward, right, up;
 	Coords::Rotation(rotation).GetAxes(forward, right, up);
 	if (dot(forward, wallHit.Normal) >= 0.0f)
+	{
+		note([] { return std::string("not facing the wall"); });
 		return false;
+	}
 
-	if (!ignoreSurfaceFlags && (GetHitSurfaceFlags(wallHit) & PF_HP2Mountable) == 0)
+	uint32_t surfaceFlags = GetHitSurfaceFlags(wallHit, location, std::max(CollisionRadius(), CollisionHeight()));
+	note([&] { return "wall surface flags " + std::to_string(surfaceFlags); });
+	if (!ignoreSurfaceFlags && (surfaceFlags & PF_HP2Mountable) == 0)
 		return false;
 
 	vec3 into(-wallHit.Normal.x, -wallHit.Normal.y, 0.0f);
@@ -200,18 +257,26 @@ bool UActor::FindHP2Mount(UPawn* pawn, const vec3& location, const Rotator& rota
 	vec3 from = location + vertical + into * (maxMount * wallHit.Normal.z + radius * 2.0f);
 	vec3 to = location + into * (radius * 2.0f);
 	CollisionHit top = firstHit(from, to);
+	note([&] { return "down sweep " + vecstr(from) + " -> " + vecstr(to) + " fraction " + std::to_string(top.Fraction); });
 	if (top.Fraction >= 1.0f)
 		return false;
 	vec3 ledge = from + (to - from) * top.Fraction;
 
 	float minClimb = Physics() == PHYS_Falling ? 0.0f : pawn->MaxStepHeight();
+	note([&] { return "ledge " + vecstr(ledge) + " climb " + std::to_string(ledge.z - location.z); });
 	if (ledge.z - location.z < minClimb)
 		return false;
 
 	// Room to rise straight up to the ledge, then to move over onto it
 	vec3 raised(location.x, location.y, ledge.z + 2.0f);
 	vec3 onLedge(ledge.x, ledge.y, ledge.z + 2.0f);
-	if (firstHit(location, raised).Fraction < 1.0f || firstHit(raised, onLedge).Fraction < 1.0f)
+	float riseFraction = firstHit(location, raised).Fraction;
+	note([&] { return "rise fraction " + std::to_string(riseFraction); });
+	if (riseFraction < 1.0f)
+		return false;
+	float overFraction = firstHit(raised, onLedge).Fraction;
+	note([&] { return "over fraction " + std::to_string(overFraction); });
+	if (overFraction < 1.0f)
 		return false;
 
 	delta = onLedge - location;
@@ -309,6 +374,10 @@ void UActor::TickWalking(float elapsed)
 			// if hit, step up and try again - maybe there was a ledge to get over
 			if (hit.Fraction < 1.0f)
 			{
+				// HP2's stepUp first tries to climb whatever was hit
+				if (engine->LaunchInfo.IsHarryPotter2() && TryHP2Mount(pawn, hit))
+					return;
+
 				TryMove(stepUpDelta);
 				oldPosition = Location();
 				hit = TryMove(moveDelta);
