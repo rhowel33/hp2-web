@@ -5,6 +5,14 @@
 #include "Packages/Engine/Resources/Level/UModel.h"
 #include "Utils/Logger.h"
 
+void ULevelInfo::InitActorRegion()
+{
+	// UE1's SetActorZone puts the level info in its own zone, outside any BSP leaf
+	Region().Zone = this;
+	Region().BspLeaf = -1;
+	Region().ZoneNumber = 0;
+}
+
 void ULevelInfo::UpdateActorZone()
 {
 	// No zone events are sent by LevelInfo actors

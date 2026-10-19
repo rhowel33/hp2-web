@@ -178,6 +178,18 @@ bool UActor::HasLeftWorld()
 	if (Region().ZoneNumber != 0)
 		return false;
 
+	if (engine->LaunchInfo.IsHarryPotter2() && Physics() == PHYS_Flying)
+	{
+		// HP2's APawn::physFlying only checks this for pawns that collide with the world (ghosts fly through walls) and
+		// removes them without FellOutOfWorld; a player just doesn't move
+		if (!bCollideWorld())
+			return false;
+		UPawn* pawn = UObject::TryCast<UPawn>(this);
+		if (!pawn || !pawn->bIsPlayer())
+			Destroy();
+		return true;
+	}
+
 	CallEvent(this, EventName::FellOutOfWorld);
 	return true;
 }
@@ -239,6 +251,18 @@ void UActor::FireHitWall(const CollisionHit& hit)
 
 bool UActor::TryStepToGround(vec3 stepDownDelta)
 {
+	if (engine->LaunchInfo.IsHarryPotter2() && !bCollideWorld())
+	{
+		// HP2's APawn::physWalking looks for the floor with a line check against the level whether or not the pawn
+		// collides with the world. Pawns that don't (the ghosts) walk through walls but stay on the floor.
+		vec3 from = Location() + CollisionShape::GetCylinderOffset(this);
+		CollisionHitList hits = XLevel()->Collision.Trace(from, from + stepDownDelta, CollisionHeight(), CollisionRadius(), false, true, false);
+		if (hits.empty() || hits.front().Normal.z < 0.7071f)
+			return false;
+		TryMove(stepDownDelta * hits.front().Fraction);
+		return true;
+	}
+
 	CollisionHit floorHit = TryMove(stepDownDelta, true);
 
 	//check if floo was reached, or if we would be falling now

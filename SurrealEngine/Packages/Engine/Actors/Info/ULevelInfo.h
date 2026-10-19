@@ -16,6 +16,7 @@ class ULevelInfo : public UZoneInfo
 public:
 	using UZoneInfo::UZoneInfo;
 
+	void InitActorRegion() override;
 	void UpdateActorZone() override;
 
 	// Unreal 227 addition

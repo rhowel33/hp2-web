@@ -1197,6 +1197,9 @@ void Engine::LoadMap(const UnrealURL& url, const std::map<std::string, std::stri
 
 		for (size_t i = 0; i < loadActorCount; i++) { if (Level->Actors[i]) CallEvent(Level->Actors[i], EventName::PreBeginPlay); }
 		for (size_t i = 0; i < loadActorCount; i++) { if (Level->Actors[i]) CallEvent(Level->Actors[i], EventName::BeginPlay); }
+		// UE1 sets every actor's zone here (SetActorZone with bTest and bForceRefresh). The Region saved in the map can be
+		// stale: in HP2's Grounds_hub most pawns were saved in zone 0 and fell out of the world on their first move.
+		for (size_t i = 0; i < loadActorCount; i++) { if (Level->Actors[i]) Level->Actors[i]->InitActorRegion(); }
 		for (size_t i = 0; i < loadActorCount; i++) { if (Level->Actors[i]) CallEvent(Level->Actors[i], EventName::PostBeginPlay); }
 		for (size_t i = 0; i < loadActorCount; i++) { if (Level->Actors[i]) CallEvent(Level->Actors[i], EventName::SetInitialState); }
 
