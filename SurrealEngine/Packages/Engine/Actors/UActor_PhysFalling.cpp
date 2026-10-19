@@ -27,6 +27,10 @@ void UActor::TickFalling(float elapsed)
 	if (pawn)
 	{
 		groundSpeed = pawn->GroundSpeed();
+		// HP2's AActor::physFalling drops the vertical part of a pawn's Acceleration. A spider that climbs out of
+		// Aragog's pit (PHYS_Flying, accelerating up) and then walks off the lip would otherwise fly up the wall.
+		if (engine->LaunchInfo.IsHarryPotter2())
+			acceleration.z = 0.0f;
 		float maxAccel = engine->LaunchInfo.ue1Version > 219 ? pawn->AirControl() * pawn->AccelRate() : 0.0f;
 		float accel = length(acceleration);
 		if (accel > maxAccel)
