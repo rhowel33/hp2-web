@@ -1,14 +1,18 @@
-// Local development server for the WebAssembly build. Only listens on 127.0.0.1.
+// Local development server for the WebAssembly build. Listens on 127.0.0.1 unless another address is given.
 //
-// Usage: node devserver.mjs <build folder> [port]
-// Set SURREAL_GAME_DIR to a game folder to serve it at /game/ for index.html?dev
+// Usage: node devserver.mjs <build folder> [port] [address]
+// Pass 0.0.0.0 (or one of this machine's addresses) as the address to reach it from other computers.
+// Set SURREAL_GAME_DIR to a game folder to serve it at /game/ for index.html?dev. Anyone who can reach
+// the server can then download those files.
 
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 
 const root = path.resolve(process.argv[2] || '.');
 const port = Number(process.argv[3] || 8080);
+const host = process.argv[4] || '127.0.0.1';
 const gameDir = process.env.SURREAL_GAME_DIR ? path.resolve(process.env.SURREAL_GAME_DIR) : null;
 
 const contentTypes = {
@@ -75,6 +79,12 @@ http.createServer((request, response) => {
 
 	response.writeHead(200, { 'Content-Type': contentTypes[path.extname(file).toLowerCase()] || 'application/octet-stream' });
 	fs.createReadStream(file).pipe(response);
-}).listen(port, '127.0.0.1', () => {
-	console.log(`Serving ${root} at http://127.0.0.1:${port}/` + (gameDir ? ` with game files from ${gameDir}` : ''));
+}).listen(port, host, () => {
+	console.log(`Serving ${root} on ${host}:${port}` + (gameDir ? ` with game files from ${gameDir}` : ''));
+	if (host === '127.0.0.1' || host === 'localhost')
+		return;
+	// Print the addresses other computers can use
+	const addresses = host === '0.0.0.0' ? Object.values(os.networkInterfaces()).flat().filter((a) => a.family === 'IPv4' && !a.internal).map((a) => a.address) : [host];
+	for (const address of addresses)
+		console.log(`  http://${address}:${port}/`);
 });
