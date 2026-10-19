@@ -1936,6 +1936,16 @@ std::string Engine::ConsoleCommand(UObject* context, const std::string& commandl
 
 		return {};
 	}
+	else if (command == "isfullscreen")
+	{
+		// WinDrv's viewport answers this. HP2's FESoundVideoPage uses it to pick the Fullscreen or Windowed ViewportX/Y as the current resolution
+		return (window && window->IsFullscreen()) ? "True" : "False";
+	}
+	else if (command == "mlod" && args.size() == 2)
+	{
+		// Render.dll's global mesh shape LOD distance, which HP2's object detail slider sets (0.1 to 1.0). Meshes are always drawn at full detail here
+		return {};
+	}
 	else if (command == "prsq")
 	{
 		// Klingon Honor Guard: CD check
