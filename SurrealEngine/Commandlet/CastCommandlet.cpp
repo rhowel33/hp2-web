@@ -421,6 +421,270 @@ void TraceCommandlet::OnPrintHelp(DebuggerApp* console)
 	console->WriteOutput("trace <class> [target actor] [shot <file.bmp> [seconds]]   e.g. trace baseSpell GridMover1" + console->NewLine());
 }
 
+RealCastCommandlet::RealCastCommandlet()
+{
+	SetLongFormName("realcast");
+	SetShortDescription("HP2: cast at an actor the way a player does: aim the camera at it, hold the cast button, release once locked on");
+}
+
+void RealCastCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
+{
+	// "realcast <actor> [far]": puts harry near the actor (unless "here"), turns the camera onto it and holds the left
+	// mouse button until harry's SpellCursor locks on, then lets go. Logs a REALCAST line with whether it locked, what
+	// spell flew and how the target reacted. Casts wait their turn like "cast".
+	UPawn* pawn = engine && engine->viewport ? engine->viewport->Actor() : nullptr;
+	std::vector<std::string> words;
+	size_t pos = 0;
+	while (pos < args.size())
+	{
+		size_t start = args.find_first_not_of(' ', pos);
+		if (start == std::string::npos)
+			break;
+		size_t end = args.find(' ', start);
+		words.push_back(args.substr(start, end == std::string::npos ? std::string::npos : end - start));
+		pos = end == std::string::npos ? args.size() : end;
+	}
+	if (!pawn || words.empty())
+	{
+		OnPrintHelp(console);
+		return;
+	}
+	bool moveFar = std::find(words.begin(), words.end(), "far") != words.end();
+	bool stay = std::find(words.begin(), words.end(), "here") != words.end();
+
+	NameString targetName(words[0]);
+	UActor* target = nullptr;
+	for (UActor* actor : engine->Level->Actors)
+	{
+		if (actor && actor->Name == targetName)
+			target = actor;
+	}
+	if (!target)
+	{
+		console->WriteOutput("No actor named " + words[0] + console->NewLine());
+		return;
+	}
+
+	auto objectProperty = [](UObject* obj, const char* name) -> UObject*
+	{
+		PropertyDataOffset offset = obj ? obj->GetPropertyDataOffset(name) : PropertyDataOffset();
+		return offset.DataOffset != ~(size_t)0 ? obj->Value<UObject*>(offset) : nullptr;
+	};
+
+	static int nextTicket = 0, serving = 0;
+	int ticket = nextTicket++;
+	enum class Step { Queued, Aiming, Holding, Watching };
+	Step step = Step::Queued;
+	float stepTime = 0.0f;
+	bool locked = false;
+	std::string states, cursorInfo, spellName = "none";
+	UActor* spellSeen = nullptr;
+	console->FrameWatchers.push_back([=]() mutable
+	{
+		float now = engine->LevelInfo ? engine->LevelInfo->TimeSeconds() : 0.0f;
+		auto finish = [&](const std::string& result)
+		{
+			engine->InputEvent(IK_LeftMouse, IST_Release);
+			LogMessage("REALCAST " + target->Name.ToString() + " (" + target->Class->Name.ToString() + ") <- " + result);
+			serving++;
+			return false;
+		};
+		if (step == Step::Queued)
+		{
+			if (serving != ticket)
+				return true;
+			if (!IsAlive(target))
+				return finish("untested | the target is gone");
+			if (!stay)
+			{
+				vec3 spot;
+				if (!FindSpotNear(pawn, target, spot, moveFar))
+					return finish("untested | no free spot near it");
+				pawn->SetLocation(spot);
+			}
+			states = target->GetStateName().ToString();
+			step = Step::Aiming;
+			stepTime = now;
+			return true;
+		}
+
+		// Keep the camera on the target's centre: BaseCam turns toward rDestRotation
+		UActor* cam = UObject::TryCast<UActor>(objectProperty(pawn, "Cam"));
+		if (cam && IsAlive(target))
+		{
+			Rotator rot = Rotator::FromVector(target->Location() - cam->Location());
+			PropertyDataOffset destOffset = cam->GetPropertyDataOffset("rDestRotation");
+			if (destOffset.DataOffset != ~(size_t)0)
+				cam->Value<Rotator>(destOffset) = Rotator(rot.Pitch, rot.Yaw, 0);
+		}
+		UObject* cursor = objectProperty(pawn, "SpellCursor");
+
+		if (step == Step::Aiming)
+		{
+			if (now - stepTime < 1.0f)
+				return true;
+			engine->InputEvent(IK_LeftMouse, IST_Press);
+			step = Step::Holding;
+			stepTime = now;
+			return true;
+		}
+
+		if (step == Step::Holding)
+		{
+			UObject* current = objectProperty(cursor, "aCurrentTarget");
+			if (current == target && !locked)
+			{
+				locked = true;
+				stepTime = now; // hold on a little longer once locked, like a player would
+			}
+			if ((locked && now - stepTime >= 0.5f) || (!locked && now - stepTime >= 3.0f))
+			{
+				if (!locked && cursor)
+				{
+					UObject* possible = objectProperty(cursor, "aPossibleTarget");
+					cursorInfo = " | cursor " + static_cast<UActor*>(cursor)->GetStateName().ToString() + " current=" + (current ? current->Name.ToString() : std::string("None")) +
+						" possible=" + (possible ? possible->Name.ToString() : std::string("None")) + " hit=" + cursor->GetPropertyAsString("bHitSomething") +
+						" end=" + cursor->GetPropertyAsString("vLOS_End");
+				}
+				engine->InputEvent(IK_LeftMouse, IST_Release);
+				step = Step::Watching;
+				stepTime = now;
+			}
+			return true;
+		}
+
+		// Watching: which spell flew, how the target reacts
+		UObject* wand = objectProperty(pawn, "Weapon");
+		UActor* last = UObject::TryCast<UActor>(objectProperty(wand, "LastCastedSpell"));
+		if (last && last != spellSeen)
+		{
+			spellSeen = last;
+			spellName = last->Class->Name.ToString();
+		}
+		std::string state = IsAlive(target) ? target->GetStateName().ToString() : std::string("(destroyed)");
+		if (states.rfind(state) != states.size() - state.size())
+			states += " -> " + state;
+		if (now - stepTime < 4.0f && IsAlive(target))
+			return true;
+		return finish(std::string(locked ? "locked" : "NO LOCK") + " | spell " + spellName + " | target: " + states + cursorInfo);
+	});
+}
+
+void RealCastCommandlet::OnPrintHelp(DebuggerApp* console)
+{
+	console->WriteOutput("realcast <actor> [far|here]   e.g. realcast ChestWood1" + console->NewLine());
+}
+
+SkipCutsCommandlet::SkipCutsCommandlet()
+{
+	SetLongFormName("skipcuts");
+	SetShortDescription("HP2: press Enter a while after each cutscene starts, and log whether it and the player come back");
+}
+
+void SkipCutsCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
+{
+	// "skipcuts <delay> [seconds]": for every cutscene that starts playing, press Enter <delay> seconds of game time
+	// later (the player's skip key), then log when it finishes and whether harry is free again. A cutscene still
+	// playing 20 seconds after the skip, or harry still held by one, is logged as STUCK.
+	float delay = args.empty() ? 2.0f : (float)std::atof(args.c_str());
+	size_t space = args.find(' ');
+	float duration = space != std::string::npos ? (float)std::atof(args.c_str() + space + 1) : 600.0f;
+
+	struct Watched
+	{
+		UActor* cutscene = nullptr;
+		std::string file;
+		float started = 0.0f, skipped = -1.0f, finished = -1.0f;
+		bool reported = false;
+	};
+	ULevel* level = nullptr;
+	std::vector<Watched> watched;
+	float levelTime = 0.0f, endTime = -1.0f;
+	bool releaseEnter = false;
+
+	console->FrameWatchers.push_back([=]() mutable
+	{
+		if (!engine->Level || !engine->LevelInfo)
+			return true;
+		if (releaseEnter)
+		{
+			engine->InputEvent(IK_Enter, IST_Release);
+			releaseEnter = false;
+		}
+
+		// Time keeps going across level changes (TimeSeconds starts over in each level)
+		float now = engine->LevelInfo->TimeSeconds();
+		if (engine->Level != level)
+		{
+			level = engine->Level;
+			watched.clear();
+			levelTime = now;
+		}
+		if (endTime < 0.0f)
+			endTime = duration;
+		float dt = std::max(now - levelTime, 0.0f);
+		levelTime = now;
+		endTime -= dt;
+
+		UPlayerPawn* harry = engine->viewport ? engine->viewport->Actor() : nullptr;
+		std::string harryState = harry ? harry->Name.ToString() + " " + harry->GetStateName().ToString() : std::string("no player");
+
+		for (UActor* actor : engine->Level->Actors)
+		{
+			if (!actor || !actor->IsA("CutScene"))
+				continue;
+			bool playing = actor->GetStateName() == "Running" || actor->GetStateName() == "FastForwarding";
+			auto it = std::find_if(watched.begin(), watched.end(), [&](const Watched& w) { return w.cutscene == actor; });
+			if (it == watched.end())
+			{
+				if (!playing)
+					continue;
+				Watched w;
+				w.cutscene = actor;
+				w.file = actor->GetPropertyAsString("FileName");
+				w.started = now;
+				watched.push_back(w);
+				LogMessage("SKIPCUTS start " + actor->Name.ToString() + " " + w.file);
+				continue;
+			}
+
+			Watched& w = *it;
+			if (w.skipped < 0.0f && playing && now - w.started >= delay)
+			{
+				engine->InputEvent(IK_Enter, IST_Press);
+				releaseEnter = true;
+				w.skipped = now;
+				LogMessage("SKIPCUTS skip " + actor->Name.ToString() + " " + w.file + " after " + std::to_string((int)(now - w.started)) + "s");
+			}
+			if (w.finished < 0.0f && !playing)
+			{
+				w.finished = now;
+				LogMessage("SKIPCUTS done " + actor->Name.ToString() + " " + w.file + " state=" + actor->GetStateName().ToString() +
+					(w.skipped >= 0.0f ? " " + std::to_string(now - w.skipped).substr(0, 4) + "s after the skip" : std::string(" before the skip")) + ", player " + harryState);
+			}
+			if (!w.reported && w.skipped >= 0.0f && now - w.skipped > 20.0f)
+			{
+				w.reported = true;
+				bool harryHeld = harry && (harry->GetStateName() == "stateCutIdle" || harry->GetStateName().ToString().find("Doing") == 0 ||
+					harry->GetStateName() == "stateMovingToLoc" || harry->GetStateName() == "stateTurningTo");
+				if (w.finished < 0.0f)
+					LogMessage("SKIPCUTS STUCK " + actor->Name.ToString() + " " + w.file + " still " + actor->GetStateName().ToString() + " 20s after the skip, player " + harryState);
+				else if (harryHeld)
+					LogMessage("SKIPCUTS STUCK player " + harryState + " 20s after skipping " + actor->Name.ToString() + " " + w.file);
+				else
+					LogMessage("SKIPCUTS ok " + actor->Name.ToString() + " " + w.file + ", player " + harryState);
+			}
+		}
+		return endTime > 0.0f;
+	});
+	console->WriteOutput("Skipping cutscenes " + std::to_string(delay) + "s after they start" + console->NewLine());
+}
+
+void SkipCutsCommandlet::OnPrintHelp(DebuggerApp* console)
+{
+	console->WriteOutput("skipcuts <seconds after start> [for how many seconds]   e.g. skipcuts 3" + console->NewLine());
+}
+
 WatchActorCommandlet::WatchActorCommandlet()
 {
 	SetLongFormName("watchactor");

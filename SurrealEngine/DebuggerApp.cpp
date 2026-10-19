@@ -124,6 +124,8 @@ void DebuggerApp::CreateCommandlets()
 	Commandlets.push_back(std::make_unique<CastCommandlet>());
 	Commandlets.push_back(std::make_unique<TraceCommandlet>());
 	Commandlets.push_back(std::make_unique<WatchActorCommandlet>());
+	Commandlets.push_back(std::make_unique<SkipCutsCommandlet>());
+	Commandlets.push_back(std::make_unique<RealCastCommandlet>());
 	Commandlets.push_back(std::make_unique<NativeLayoutCommandlet>());
 	Commandlets.push_back(std::make_unique<InputCommandlet>());
 	Commandlets.push_back(std::make_unique<PropsCommandlet>());

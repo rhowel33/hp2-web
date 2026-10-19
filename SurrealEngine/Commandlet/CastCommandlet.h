@@ -20,6 +20,24 @@ public:
 	void OnPrintHelp(DebuggerApp* console) override;
 };
 
+class RealCastCommandlet : public Commandlet
+{
+public:
+	RealCastCommandlet();
+
+	void OnCommand(DebuggerApp* console, const std::string& args) override;
+	void OnPrintHelp(DebuggerApp* console) override;
+};
+
+class SkipCutsCommandlet : public Commandlet
+{
+public:
+	SkipCutsCommandlet();
+
+	void OnCommand(DebuggerApp* console, const std::string& args) override;
+	void OnPrintHelp(DebuggerApp* console) override;
+};
+
 class WatchActorCommandlet : public Commandlet
 {
 public:
