@@ -27,6 +27,8 @@
 	#log { position: fixed; left: 0; right: 0; bottom: 0; max-height: 35vh; overflow: auto; margin: 0; padding: 8px; font: 12px/1.35 ui-monospace, monospace; white-space: pre-wrap; background: rgba(0, 0, 0, .8); color: #bbb; }
 	#log[hidden] { display: none; }
 	#log .error { color: #f77; }
+	#snapshot { position: fixed; top: 8px; left: 8px; max-width: calc(100vw - 32px); margin: 0; padding: 8px; border-radius: 6px; font: 12px/1.35 ui-monospace, monospace; white-space: pre-wrap; background: rgba(0, 0, 0, .85); color: #eee; }
+	#snapshot[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -46,6 +48,7 @@
 	</div>
 </div>
 <pre id="log" hidden></pre>
+<pre id="snapshot" hidden></pre>
 <script>
 	const overlay = document.getElementById('overlay');
 	const statusLine = document.getElementById('status');
@@ -86,6 +89,42 @@
 			setStatus(text, true);
 		}
 	}
+
+	// F8 shows what Harry's spell casting is doing, so it can be pasted into a report when spells stop casting
+	const snapshotBox = document.getElementById('snapshot');
+	window.addEventListener('keydown', (event) => {
+		if (event.key !== 'F8')
+			return;
+		event.preventDefault();
+		if (!snapshotBox.hidden) {
+			snapshotBox.hidden = true;
+			return;
+		}
+		const describe = (spec) => Module.ccall('SurrealDescribeActor', 'string', ['string'], [spec]);
+		const linkedName = (description, property) => (description.match(new RegExp(property + "=\\w+'(\\w+)'")) || [])[1];
+		let text;
+		try {
+			const harry = describe('Harry0/bIsAiming/bAltFire/CarryingActor/Weapon/SpellCursor/HarryAnimChannel');
+			const lines = ['harry: ' + (harry || 'Harry0 not found')];
+			const cursor = linkedName(harry, 'SpellCursor');
+			if (cursor)
+				lines.push('cursor: ' + describe(cursor + '/aPossibleTarget/aCurrentTarget/bHitSomething'));
+			const channel = linkedName(harry, 'HarryAnimChannel');
+			if (channel)
+				lines.push('channel: ' + describe(channel + '/AnimSequence/AnimFrame'));
+			const wand = linkedName(harry, 'Weapon');
+			if (wand)
+				lines.push('wand: ' + describe(wand + '/CurrentSpell'));
+			text = lines.join('\n');
+		} catch (e) {
+			text = 'Could not read the game state: ' + e;
+		}
+		console.log(text);
+		if (navigator.clipboard)
+			navigator.clipboard.writeText(text).catch(() => {});
+		snapshotBox.textContent = 'Spell state (F8 again hides this):\n' + text;
+		snapshotBox.hidden = false;
+	});
 
 	function formatMB(bytes) {
 		return (bytes / (1024 * 1024)).toFixed(0) + ' MB';

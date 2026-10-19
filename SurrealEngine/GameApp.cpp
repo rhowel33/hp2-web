@@ -17,6 +17,8 @@
 #include "Packages/Engine/UViewport.h"
 #include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
 #include "Packages/Engine/Resources/Level/ULevel.h"
+#include "Packages/Core/Properties/UProperty.h"
+#include "Packages/Core/UClass.h"
 #include <emscripten.h>
 
 // The browser must get control back after every frame, so the engine is driven from its main loop
@@ -116,7 +118,20 @@ extern "C" EMSCRIPTEN_KEEPALIVE const char* SurrealDescribeActor(const char* nam
 			{
 				try
 				{
-					result += " " + parts[i] + "=" + actor->GetPropertyAsString(parts[i]);
+					// "SpellBook[13]" reads one element of a static array
+					size_t bracket = parts[i].find('[');
+					if (bracket != std::string::npos)
+					{
+						UProperty* prop = actor->GetMemberProperty(parts[i].substr(0, bracket));
+						size_t index = std::stoul(parts[i].substr(bracket + 1));
+						if (index >= (size_t)prop->ArrayDimension)
+							throw std::out_of_range("index");
+						result += " " + parts[i] + "=" + prop->PrintValue(prop->GetElement(actor->PropertyData.Ptr(prop), index));
+					}
+					else
+					{
+						result += " " + parts[i] + "=" + actor->GetPropertyAsString(parts[i]);
+					}
 				}
 				catch (const std::exception&)
 				{
@@ -125,6 +140,34 @@ extern "C" EMSCRIPTEN_KEEPALIVE const char* SurrealDescribeActor(const char* nam
 			}
 			break;
 		}
+	}
+	return result.c_str();
+}
+
+// HP2 actors that a spell can be cast at (eVulnerableToSpell set): "name class x,y,z spell; ...". For testing from the browser
+extern "C" EMSCRIPTEN_KEEPALIVE const char* SurrealListSpellTargets()
+{
+	static std::string result;
+	result.clear();
+	if (!engine || !engine->Level)
+		return result.c_str();
+	for (UActor* actor : engine->Level->Actors)
+	{
+		if (!actor || actor->bDeleteMe())
+			continue;
+		std::string spell;
+		try
+		{
+			spell = actor->GetPropertyAsString("eVulnerableToSpell");
+		}
+		catch (const std::exception&)
+		{
+			continue;
+		}
+		if (spell.empty() || spell == "SPELL_None" || spell == "0")
+			continue;
+		vec3 location = actor->Location();
+		result += actor->Name.ToString() + " " + actor->Class->Name.ToString() + " " + std::to_string((int)location.x) + "," + std::to_string((int)location.y) + "," + std::to_string((int)location.z) + " " + spell + "; ";
 	}
 	return result.c_str();
 }
