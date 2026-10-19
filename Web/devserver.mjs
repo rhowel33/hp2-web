@@ -66,6 +66,12 @@ http.createServer((request, response) => {
 		return;
 	}
 
+	// Hidden files and folders (such as a .git folder in the game folder) are never served
+	if (urlPath.split('/').some((part) => part.startsWith('.'))) {
+		response.writeHead(404).end();
+		return;
+	}
+
 	let file;
 	if (urlPath.startsWith('/game/') && gameDir)
 		file = resolveInside(gameDir, urlPath.substring('/game/'.length));
