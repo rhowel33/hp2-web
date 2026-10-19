@@ -381,6 +381,8 @@ public:
 	void RelinkBasedActor();
 	void SetOwner(UActor* newOwner);
 	virtual void InitActorZone();
+	// Sets the actor's regions from its location without any zone events (UE1's SetActorZone with bTest)
+	virtual void InitActorRegion();
 	virtual void UpdateActorZone();
 	PointRegion FindRegion(const vec3& offset = vec3(0.0f));
 

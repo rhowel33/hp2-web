@@ -19,7 +19,7 @@ public:
 	void TickRotating(float elapsed) override;
 	void TickRotatingHP2(float elapsed);
 
-	void InitActorZone() override;
+	void InitActorRegion() override;
 	void UpdateActorZone() override;
 
 	void MoveTo(const vec3& newDestination, float speed);
