@@ -314,35 +314,30 @@ void UActor::MakeNoise(float loudness)
 	}
 }
 
+// In a single player game only the local player looks (UE1's AActor::TestCanSeeMe). It sees what it is viewing from,
+// and anything within a distance that grows with the actor's collision radius that is less than 60 degrees off its
+// view axis (either way along it, the test squares the cosine; behind view skips this) and in its line of sight.
 bool UActor::PlayerCanSeeMe()
 {
-	for (UPawn* pawn = Level()->PawnList(); pawn != nullptr; pawn = pawn->nextPawn())
+	UPlayerPawn* viewer = engine->viewport ? engine->viewport->Actor() : nullptr;
+	if (!viewer)
+		return false;
+	if (viewer->ViewTarget() == this)
+		return true;
+
+	vec3 L = Location() - viewer->Location();
+	float dist2 = dot(L, L);
+	if (dist2 >= (CollisionRadius() + 3.6f) * 100000.0f)
+		return false;
+
+	if (!viewer->bBehindView())
 	{
-		if (pawn == this)
-			continue;
-
-		vec3 L = Location() - pawn->Location();
-		float dist2 = dot(L, L);
-
-		// Too far away
-		if (dist2 > 500 * 500)
-			continue;
-
-		// Without behind view the pawn can only see in a 75 degree cone in front of them
-		if (!pawn->bBehindView())
-		{
-			vec3 viewDirection = Coords::Rotation(pawn->ViewRotation()).XAxis;
-			if (dot(viewDirection, L) < 0.2588190451f * dist2)
-				continue;
-		}
-
-		// Try check for line of sight
-		vec3 eyePos = pawn->Location();
-		eyePos.z += pawn->BaseEyeHeight();
-		if (pawn->FastTrace(Location(), eyePos))
-			return true;
+		float d = dot(Coords::Rotation(viewer->ViewRotation()).XAxis, L);
+		if (d * d < dist2 * 0.25f)
+			return false;
 	}
-	return false;
+
+	return viewer->LineOfSightTo(this, false);
 }
 
 UTexture* UActor::CreateTextureFromScreenShot(UViewport* vport)

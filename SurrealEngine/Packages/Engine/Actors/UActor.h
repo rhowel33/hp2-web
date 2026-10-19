@@ -465,6 +465,7 @@ public:
 
 	void Touch(UActor* actor);
 	void UnTouch(UActor* actor);
+	bool TouchOneSidedHP2(UActor* other);
 	void CheckPendingTouch();
 
 	static const int TouchingArraySize = 4;

@@ -183,8 +183,24 @@ void UPawn::TickRotating(float elapsed)
 	if (Physics() == PHYS_Spider)
 		return;
 
-	bRotateToDesired() = true;
-	bFixedRotationDir() = false;
+	if (engine->LaunchInfo.IsHarryPotter2())
+	{
+		// HP2's APawn::performPhysics leaves the flags alone: a pawn that isn't the player only turns to DesiredRotation
+		// with bRotateToDesired, and bFixedRotationDir without it spins like any actor. The duellists, the basilisk and
+		// the tentacula limbs turn it off and face where their scripts put them while MoveTo moves them.
+		if (!bRotateToDesired() && bFixedRotationDir())
+		{
+			UActor::TickRotating(elapsed);
+			return;
+		}
+		if (!bRotateToDesired() && !IsA("PlayerPawn"))
+			return;
+	}
+	else
+	{
+		bRotateToDesired() = true;
+		bFixedRotationDir() = false;
+	}
 
 	if (Rotation() == DesiredRotation())
 		return;

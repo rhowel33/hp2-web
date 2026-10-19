@@ -2,6 +2,7 @@
 #include "Precomp.h"
 #include "UActor.h"
 #include "Packages/Engine/Actors/Brush/UMover.h"
+#include "Packages/Engine/Actors/UParticleFX.h"
 #include "Packages/Engine/Resources/Level/ULevel.h"
 #include "Packages/Engine/Resources/Level/UModel.h"
 #include "Packages/Engine/Resources/Mesh/USkeletalMesh.h"
@@ -29,6 +30,19 @@ void UActor::UpdateBspInfo()
 		vec3 extents = vec3(std::max(texWidth, texHeight) * 0.5f * DrawScale());
 		bbox.min = location - extents;
 		bbox.max = location + extents;
+	}
+	else if (dt == DT_Particles && UObject::TryCast<UParticleFX>(this))
+	{
+		// HP2 particle systems: the particles are in world space and can trail far behind the actor (spell trails),
+		// so the box holds the actor and every particle
+		bbox.min = Location();
+		bbox.max = Location();
+		for (const UParticleFX::Particle& p : UObject::Cast<UParticleFX>(this)->Particles)
+		{
+			vec3 size(std::max(p.CurWidth, p.CurLength) * 0.5f * DrawScale());
+			bbox.min = vec3(std::min(bbox.min.x, p.Position.x - size.x), std::min(bbox.min.y, p.Position.y - size.y), std::min(bbox.min.z, p.Position.z - size.z));
+			bbox.max = vec3(std::max(bbox.max.x, p.Position.x + size.x), std::max(bbox.max.y, p.Position.y + size.y), std::max(bbox.max.z, p.Position.z + size.z));
+		}
 	}
 	else if (dt == DT_Brush && Brush())
 	{

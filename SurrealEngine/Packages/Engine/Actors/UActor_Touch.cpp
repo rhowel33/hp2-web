@@ -1,6 +1,7 @@
 
 #include "Precomp.h"
 #include "UActor.h"
+#include "Pawn/UPawn.h"
 #include "VM/ScriptCall.h"
 #include "Engine.h"
 
@@ -32,6 +33,31 @@ void UActor::Touch(UActor* actor)
 	{
 		DebugTraceLastTouch = (this == DebugTraceActor ? actor : this)->Name.ToString();
 		DebugTrace("touches " + DebugTraceLastTouch);
+	}
+
+	if (engine->LaunchInfo.IsHarryPotter2())
+	{
+		// HP2's AActor::BeginTouch: the actor that moved is told first, then the one it touched, unless the first Touch
+		// broke its own link. Each side links the other only when it is told, and HP2's DestroyActor clears only the links
+		// other actors hold, so a spell that destroys itself on a spellTrigger still lets the trigger be told. That is
+		// how spells set off spell triggers.
+		if (TouchOneSidedHP2(actor))
+			actor->TouchOneSidedHP2(this);
+
+		// The original nulls references to destroyed actors at the end of the tick; don't leave one behind
+		if (bDeleteMe())
+		{
+			auto touching = actor->Touching();
+			for (int i = 0; i < TouchingArraySize; i++)
+			{
+				if (touching[i] == this)
+				{
+					touching[i] = nullptr;
+					actor->TouchEventSent[i] = false;
+				}
+			}
+		}
+		return;
 	}
 
 	if (engine->LaunchInfo.IsUnrealTournament_469())
@@ -128,6 +154,65 @@ void UActor::Touch(UActor* actor)
 			}
 		}
 	}
+}
+
+bool UActor::TouchOneSidedHP2(UActor* other)
+{
+	// One half of HP2's BeginTouch: link other into this actor's Touching and send this actor Touch. Returns false if the
+	// Touch event removed the link again.
+	auto touching = Touching();
+	int slot = -1;
+	for (int i = 0; i < TouchingArraySize; i++)
+	{
+		if (touching[i] == other)
+			return true;
+		if (!touching[i])
+			slot = i;
+	}
+
+	if (slot == -1)
+	{
+		// All four in use: make room for it. First anything that isn't moving, then for a pawn something that isn't a
+		// pawn, then for a player a pawn that isn't a player.
+		for (int i = 0; i < TouchingArraySize; i++)
+		{
+			if (touching[i] && touching[i]->Physics() == PHYS_None)
+			{
+				UnTouch(touching[i]);
+				slot = i;
+			}
+		}
+		UPawn* otherPawn = UObject::TryCast<UPawn>(other);
+		if (slot == -1 && otherPawn)
+		{
+			for (int i = 0; i < TouchingArraySize && slot == -1; i++)
+			{
+				if (touching[i] && !touching[i]->IsA("Pawn"))
+				{
+					UnTouch(touching[i]);
+					slot = i;
+				}
+			}
+			if (slot == -1 && !otherPawn->bIsPlayer())
+				return true;
+			for (int i = 0; i < TouchingArraySize && slot == -1; i++)
+			{
+				UPawn* pawn = UObject::TryCast<UPawn>(touching[i]);
+				if (touching[i] && (!pawn || !pawn->bIsPlayer()))
+				{
+					UnTouch(touching[i]);
+					slot = i;
+				}
+			}
+		}
+		if (slot == -1)
+			return true;
+	}
+
+	touching[slot] = other;
+	TouchEventSent[slot] = true;
+	CallEvent(this, EventName::Touch, { ExpressionValue::ObjectValue(other) });
+	return touching[slot] == other;
 }
 
 void UActor::UnTouch(UActor* actor)

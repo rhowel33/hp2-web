@@ -4,6 +4,8 @@
 #include "Engine.h"
 #include "Package/PackageManager.h"
 #include "Packages/Engine/Actors/UActor.h"
+#include "Packages/Engine/Actors/UParticleFX.h"
+#include "Packages/Engine/Resources/Textures/UTexture.h"
 #include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
 #include "Packages/Core/UClass.h"
 #include "Packages/Engine/Actors/Inventory/UWeapon.h"
@@ -35,23 +37,27 @@ static std::string Describe(UActor* actor)
 }
 
 // A spot on the floor near the target where the player fits and can see it
-static bool FindSpotNear(UPawn* pawn, UActor* target, vec3& spot)
+static bool FindSpotNear(UPawn* pawn, UActor* target, vec3& spot, bool preferFar = false)
 {
 	float radius = pawn->CollisionRadius();
 	float height = pawn->CollisionHeight();
 	vec3 center = target->Location();
 
 	// The level is in the way of a line to the target's center. Targets set into a wall or floor (roots, vines) have
-	// their center inside it, so a line stopping within the target's own size counts as clear.
-	float slack = std::max(target->CollisionRadius(), target->CollisionHeight()) + 24.0f;
+	// their center inside it, so if no spot has a clear line, a line stopping within the target's own size will do.
+	float slack = 0.0f;
 	auto clear = [&](const vec3& from)
 	{
 		CollisionHitList hits = pawn->XLevel()->Collision.Trace(from, center, 0.0f, 0.0f, false, true, true);
 		return hits.empty() || (1.0f - hits.front().Fraction) * length(center - from) <= slack;
 	};
 
-	for (float distance : { 140.0f, 200.0f, 100.0f, 260.0f, 70.0f, 320.0f, 400.0f })
+	static const std::vector<float> nearDistances = { 140.0f, 200.0f, 100.0f, 260.0f, 70.0f, 320.0f, 400.0f };
+	static const std::vector<float> farDistances = { 400.0f, 320.0f, 500.0f, 260.0f, 200.0f };
+	for (int pass = 0; pass < 2; pass++)
+	for (float distance : preferFar ? farDistances : nearDistances)
 	{
+		slack = pass == 0 ? 0.0f : std::max(target->CollisionRadius(), target->CollisionHeight()) + 24.0f;
 		for (int i = 0; i < 24; i++)
 		{
 			float angle = i * 3.14159265f / 12.0f;
@@ -67,7 +73,8 @@ static bool FindSpotNear(UPawn* pawn, UActor* target, vec3& spot)
 			candidate = candidate + drop * down.front().Fraction + vec3(0.0f, 0.0f, 2.0f);
 			if (!pawn->CheckLocation(candidate, radius, height, true).first)
 				continue;
-			if (!clear(candidate + vec3(0.0f, 0.0f, height * 0.5f)))
+			// From the eyes and from about where the wand is
+			if (!clear(candidate + vec3(0.0f, 0.0f, height * 0.5f)) || !clear(candidate - vec3(0.0f, 0.0f, height * 0.3f)))
 				continue;
 			spot = candidate;
 			return true;
@@ -109,7 +116,8 @@ void CastCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 		return true;
 	};
 	bool aim = !takeFlag("noaim");
-	bool moveNear = takeFlag("near");
+	bool moveFar = takeFlag("far");
+	bool moveNear = takeFlag("near") || moveFar;
 	if (words.empty())
 	{
 		OnPrintHelp(console);
@@ -158,6 +166,25 @@ void CastCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 	vec3 lastLocation(0.0f);
 	std::string lastTarget, spellName = "none", spellEnd = "no spell flew";
 	std::vector<std::string> targetStates;
+
+	// For a trigger: the actors its Event goes to, and how each was before the cast
+	auto eventReceivers = [](UActor* actor)
+	{
+		std::vector<UActor*> receivers;
+		NameString event = actor->Event();
+		if (!event.IsNone())
+		{
+			for (UActor* other : engine->Level->Actors)
+			{
+				if (other && other->Tag() == event)
+					receivers.push_back(other);
+			}
+		}
+		return receivers;
+	};
+	std::vector<UActor*> receivers;
+	std::vector<std::string> receiversBefore;
+
 	console->FrameWatchers.push_back([=]() mutable
 	{
 		float now = engine->LevelInfo ? engine->LevelInfo->TimeSeconds() : 0.0f;
@@ -179,12 +206,16 @@ void CastCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 			if (moveNear)
 			{
 				vec3 spot;
-				if (!FindSpotNear(pawn, target, spot))
+				if (!FindSpotNear(pawn, target, spot, moveFar))
 					return finish("untested | no free spot near it at " + VecStr(target->Location()));
 				pawn->SetLocation(spot);
 				console->WriteOutput("Moved the player to " + VecStr(spot) + " for " + target->Name.ToString() + console->NewLine());
 			}
 			targetStates = { target->GetStateName().ToString() };
+			receivers = eventReceivers(target);
+			receiversBefore.clear();
+			for (UActor* receiver : receivers)
+				receiversBefore.push_back(Describe(receiver));
 			UActor::DebugTraceLastTouch.clear();
 			UActor::DebugTraceDestroyedBy.clear();
 			UActor::DebugTraceTarget = target;
@@ -199,9 +230,10 @@ void CastCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 				return true;
 
 			// The engine log says what the spell runs into, touches and is destroyed by
+			UClass* traced = UActor::DebugTraceNextSpawn;
 			UActor::DebugTraceNextSpawn = engine->packages->FindClass("HGame.baseSpell");
 			CallEvent(wand, "CastSpell", { ExpressionValue::ObjectValue(target), ExpressionValue::VectorValue(vec3(0.0f)), ExpressionValue::ObjectValue(spellClass) });
-			UActor::DebugTraceNextSpawn = nullptr;
+			UActor::DebugTraceNextSpawn = traced;
 
 			PropertyDataOffset lastCastOffset = wand->GetPropertyDataOffset("LastCastedSpell");
 			spell = lastCastOffset.DataOffset != ~(size_t)0 ? UObject::TryCast<UActor>(wand->Value<UObject*>(lastCastOffset)) : nullptr;
@@ -257,13 +289,19 @@ void CastCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 		std::string states;
 		for (const std::string& s : targetStates)
 			states += (states.empty() ? "" : " -> ") + s;
-		return finish(spellName + " | spell: " + spellEnd + " | target: " + states);
+		std::string events;
+		for (size_t i = 0; i < receivers.size(); i++)
+		{
+			std::string after = IsAlive(receivers[i]) ? Describe(receivers[i]) : receivers[i]->Name.ToString() + " (destroyed)";
+			events += " | " + target->Event().ToString() + " -> " + (after == receiversBefore[i] ? "unchanged " + after : receiversBefore[i] + " => " + after);
+		}
+		return finish(spellName + " | spell: " + spellEnd + " | target: " + states + events);
 	});
 }
 
 void CastCommandlet::OnPrintHelp(DebuggerApp* console)
 {
-	console->WriteOutput("cast <actor> [spell class] [near] [noaim]   e.g. cast GridMover0 spellFlipendo near" + console->NewLine());
+	console->WriteOutput("cast <actor> [spell class] [near|far] [noaim]   e.g. cast GridMover0 spellFlipendo near" + console->NewLine());
 }
 
 TraceCommandlet::TraceCommandlet()
@@ -274,8 +312,22 @@ TraceCommandlet::TraceCommandlet()
 
 void TraceCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 {
-	std::string className = args.substr(0, args.find(' '));
-	std::string targetName = args.find(' ') == std::string::npos ? std::string() : args.substr(args.find(' ') + 1);
+	// "shot <file.bmp> [seconds]" at the end saves a screenshot that long (default 0.4 s) after the traced actor spawns
+	std::string rest = args;
+	std::string shotFile;
+	float shotDelay = 0.4f;
+	size_t shotPos = rest.find(" shot ");
+	if (shotPos != std::string::npos)
+	{
+		std::string shot = rest.substr(shotPos + 6);
+		rest = rest.substr(0, shotPos);
+		size_t space = shot.find(' ');
+		shotFile = shot.substr(0, space);
+		if (space != std::string::npos)
+			shotDelay = (float)std::atof(shot.c_str() + space + 1);
+	}
+	std::string className = rest.substr(0, rest.find(' '));
+	std::string targetName = rest.find(' ') == std::string::npos ? std::string() : rest.substr(rest.find(' ') + 1);
 	if (className.empty())
 	{
 		OnPrintHelp(console);
@@ -303,9 +355,179 @@ void TraceCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 		}
 	}
 	console->WriteOutput("Tracing the next " + cls->Name.ToString() + (UActor::DebugTraceTarget ? ", and bumps on " + UActor::DebugTraceTarget->Name.ToString() : std::string()) + console->NewLine());
+
+	if (!shotFile.empty())
+	{
+		UActor* traced = nullptr;
+		float spawnTime = 0.0f;
+		console->FrameWatchers.push_back([=]() mutable
+		{
+			float now = engine->LevelInfo ? engine->LevelInfo->TimeSeconds() : 0.0f;
+			if (!traced)
+			{
+				if (!UActor::DebugTraceActor || !UActor::DebugTraceActor->IsA(cls->Name))
+					return true;
+				traced = UActor::DebugTraceActor;
+				spawnTime = now;
+			}
+			if (now - spawnTime < shotDelay)
+				return true;
+			engine->PendingScreenshot = shotFile;
+			LogMessage("[trace " + traced->Name.ToString() + "] screenshot " + shotFile + (IsAlive(traced) ? " at " + VecStr(traced->Location()) : std::string(" (it is gone)")));
+
+			// A spell's particle effect: where it is and whether it emits
+			PropertyDataOffset fxOffset = IsAlive(traced) ? traced->GetPropertyDataOffset("fxFlyParticleEffect") : PropertyDataOffset();
+			UActor* fx = fxOffset.DataOffset != ~(size_t)0 ? UObject::TryCast<UActor>(traced->Value<UObject*>(fxOffset)) : nullptr;
+			if (fx && IsAlive(fx))
+			{
+				std::string text = fx->Name.ToString() + " at " + VecStr(fx->Location()) + " hidden=" + std::to_string((int)fx->bHidden()) + " draw=" + std::to_string((int)fx->DrawType()) +
+					" style=" + std::to_string((int)fx->Style()) +
+					(UObject::TryCast<UParticleFX>(fx) ? " particles=" + std::to_string(UObject::Cast<UParticleFX>(fx)->Particles.size()) : std::string());
+				for (const char* prop : { "bEmit", "ParticlesPerSec", "Lifetime", "SizeWidth", "ParticlesAlive", "ParticlesMax", "Textures" })
+				{
+					try
+					{
+						text += std::string(" ") + prop + "=" + fx->GetPropertyAsString(prop);
+					}
+					catch (const std::exception&)
+					{
+					}
+				}
+				LogMessage("[trace " + traced->Name.ToString() + "] fx " + text);
+				if (UParticleFX* pfx = UObject::TryCast<UParticleFX>(fx))
+				{
+					for (size_t i = 0; i < pfx->Particles.size() && i < 4; i++)
+					{
+						const UParticleFX::Particle& p = pfx->Particles[i];
+						char line[256];
+						std::snprintf(line, sizeof(line), "  particle %d at (%.0f,%.0f,%.0f) age %.2f/%.2f alpha %.2f color (%.2f,%.2f,%.2f) size %.1fx%.1f texture %s",
+							(int)i, p.Position.x, p.Position.y, p.Position.z, p.Age, p.Lifetime, p.Alpha, p.Color.x, p.Color.y, p.Color.z, p.CurWidth, p.CurLength,
+							p.Texture ? p.Texture->Name.ToString().c_str() : "none");
+						LogMessage("[trace " + traced->Name.ToString() + "]" + line);
+					}
+				}
+			}
+			else if (fxOffset.DataOffset != ~(size_t)0)
+			{
+				LogMessage("[trace " + traced->Name.ToString() + "] no fxFlyParticleEffect");
+			}
+			return false;
+		});
+	}
 }
 
 void TraceCommandlet::OnPrintHelp(DebuggerApp* console)
 {
-	console->WriteOutput("trace <class> [target actor]   e.g. trace baseSpell GridMover1" + console->NewLine());
+	console->WriteOutput("trace <class> [target actor] [shot <file.bmp> [seconds]]   e.g. trace baseSpell GridMover1" + console->NewLine());
+}
+
+WatchActorCommandlet::WatchActorCommandlet()
+{
+	SetLongFormName("watchactor");
+	SetShortDescription("Log an actor's state and animation (and its anim channels') to the engine log for a while");
+}
+
+void WatchActorCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
+{
+	std::vector<std::string> words;
+	size_t pos = 0;
+	while (pos < args.size())
+	{
+		size_t start = args.find_first_not_of(' ', pos);
+		if (start == std::string::npos)
+			break;
+		size_t end = args.find(' ', start);
+		words.push_back(args.substr(start, end == std::string::npos ? std::string::npos : end - start));
+		pos = end == std::string::npos ? args.size() : end;
+	}
+	auto it = std::find(words.begin(), words.end(), "near");
+	bool moveNear = it != words.end();
+	if (moveNear)
+		words.erase(it);
+	if (words.empty())
+	{
+		OnPrintHelp(console);
+		return;
+	}
+
+	NameString targetName(words[0]);
+	UActor* target = nullptr;
+	for (UActor* actor : engine->Level->Actors)
+	{
+		if (actor && actor->Name == targetName)
+		{
+			target = actor;
+			break;
+		}
+	}
+	if (!target)
+	{
+		console->WriteOutput("No actor named " + words[0] + console->NewLine());
+		return;
+	}
+	float duration = words.size() > 1 ? (float)std::atof(words[1].c_str()) : 10.0f;
+	std::vector<std::string> props(words.begin() + std::min<size_t>(words.size(), 2), words.end());
+
+	UPawn* pawn = engine->viewport ? engine->viewport->Actor() : nullptr;
+	if (moveNear && pawn)
+	{
+		vec3 spot;
+		if (FindSpotNear(pawn, target, spot))
+			pawn->SetLocation(spot);
+		else
+			console->WriteOutput("No free spot near " + target->Name.ToString() + console->NewLine());
+	}
+
+	// A line every quarter second of game time: state, animation and frame, for the actor and each anim channel it owns
+	auto animText = [](UActor* actor)
+	{
+		char frame[32];
+		std::snprintf(frame, sizeof(frame), "%.2f", actor->AnimFrame());
+		return actor->GetStateName().ToString() + " anim=" + actor->AnimSequence().ToString() + "@" + frame + " rate=" + std::to_string(actor->AnimRate()).substr(0, 5) +
+			" stamp=" + std::to_string(actor->AnimPlayStamp);
+	};
+	float start = engine->LevelInfo ? engine->LevelInfo->TimeSeconds() : 0.0f;
+	float next = start;
+	console->FrameWatchers.push_back([=]() mutable
+	{
+		float now = engine->LevelInfo ? engine->LevelInfo->TimeSeconds() : 0.0f;
+		if (!IsAlive(target))
+		{
+			LogMessage("WATCH " + target->Name.ToString() + " is gone");
+			return false;
+		}
+		if (now < next)
+			return true;
+		next = now + 0.25f;
+
+		char time[32];
+		std::snprintf(time, sizeof(time), "%.2f", now - start);
+		std::string line = "WATCH t=" + std::string(time) + " " + target->Name.ToString() + " " + animText(target);
+		if (pawn)
+			line += " dist=" + std::to_string((int)length(target->Location() - pawn->Location())) + (target->PlayerCanSeeMe() ? " seen" : " unseen");
+		for (const std::string& prop : props)
+		{
+			try
+			{
+				line += " " + prop + "=" + target->GetPropertyAsString(prop);
+			}
+			catch (const std::exception&)
+			{
+				line += " " + prop + "=?";
+			}
+		}
+		for (UActor* child : target->ChildActors)
+		{
+			if (child && child->IsAnimChannel())
+				line += " | " + child->Name.ToString() + " bone=" + std::to_string(child->GetAnimBone() - 1) + " " + animText(child);
+		}
+		LogMessage(line);
+		return now - start < duration;
+	});
+	console->WriteOutput("Watching " + target->Name.ToString() + " for " + std::to_string((int)duration) + " seconds" + console->NewLine());
+}
+
+void WatchActorCommandlet::OnPrintHelp(DebuggerApp* console)
+{
+	console->WriteOutput("watchactor <actor> [seconds] [near] [property...]   e.g. watchactor firecrabSmall0 20 near TimeUntilNextFire" + console->NewLine());
 }
