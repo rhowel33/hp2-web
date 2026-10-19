@@ -1014,7 +1014,16 @@ void NObject::IsA(UObject* Self, const NameString& ClassName, BitfieldBool& Retu
 
 void NObject::IsInState(UObject* Self, const NameString& TestState, BitfieldBool& ReturnValue)
 {
-	ReturnValue = Self->GetStateName() == TestState;
+	// UE1 also counts the states the current state extends
+	ReturnValue = false;
+	for (UState* state = Self->StateFrame ? Self->StateFrame->GetState() : nullptr; state; state = state->GetSuperState())
+	{
+		if (state->Name == TestState)
+		{
+			ReturnValue = true;
+			return;
+		}
+	}
 }
 
 void NObject::Left(const std::string& S, int i, std::string& ReturnValue)

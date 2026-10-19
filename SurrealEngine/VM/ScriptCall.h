@@ -41,6 +41,7 @@ ExpressionValue CallEvent(UObject* Context, EventName name, Array<ExpressionValu
 ExpressionValue CallEvent(UObject* Context, const NameString& name, Array<ExpressionValue> args = {});
 
 UFunction* FindEventFunction(UObject* Context, const NameString& name);
+UFunction* FindSuperStateFunction(UObject* Context, const NameString& name);
 
 NameString ToNameString(EventName name);
 bool NameStringToEventName(const NameString& name, EventName& eventName);

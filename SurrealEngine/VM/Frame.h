@@ -7,6 +7,7 @@ class DebuggerWindow;
 class Bytecode;
 class UObject;
 class UFunction;
+class UState;
 class Expression;
 struct ExpressionEvalResult;
 
@@ -77,9 +78,13 @@ public:
 	void SetState(UStruct* func);
 	void SetLatentState(LatentRunState state) { LatentState = state; }
 	void GotoLabel(const NameString& label);
+	bool GotoSuperStateLabel(const NameString& label);
 	void Tick();
 
 	UStruct* GetFunc() const { return Func; }
+	// The state a state frame is in. Func is the state whose code runs, which can be a state this one extends.
+	UState* GetState() const { return State; }
+	void SetStateNode(UState* state) { State = state; }
 	void* GetVariables() const { return Variables; }
 	std::string GetName();
 	size_t GetStatementIndex() const { return StatementIndex; }
@@ -94,6 +99,7 @@ private:
 	void* Variables = nullptr;
 	UObject* Object = nullptr;
 	UStruct* Func = nullptr;
+	UState* State = nullptr;
 	size_t StatementIndex = 0;
 	LatentRunState LatentState = LatentRunState::Continue;
 	Array<std::unique_ptr<Iterator>> Iterators;

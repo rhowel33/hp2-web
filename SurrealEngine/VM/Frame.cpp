@@ -4,6 +4,7 @@
 #include "Utils/StrTools.h"
 #include "Bytecode.h"
 #include "ExpressionEvaluator.h"
+#include "ScriptCall.h"
 #include "NativeFunc.h"
 #include "Packages/Core/UTextBuffer.h"
 #include "Packages/Core/UFunction.h"
@@ -26,6 +27,8 @@ std::unique_ptr<Iterator> Frame::CreatedIterator;
 Frame::Frame(UObject* instance, UStruct* func, size_t statementIndex, bool isStateFrame) :
 	Object(instance), Func(func), StatementIndex(statementIndex), IsStateFrame(isStateFrame)
 {
+	if (isStateFrame)
+		State = UObject::TryCast<UState>(func);
 	InitVariables();
 }
 
@@ -38,6 +41,7 @@ void Frame::SetState(UStruct* func)
 {
 	DeinitVariables();
 	Func = func;
+	State = UObject::TryCast<UState>(func);
 	InitVariables();
 }
 
@@ -489,9 +493,10 @@ void Frame::TraceCall(UFunction* func, UObject* instance, const ArrayView<Expres
 
 void Frame::GotoLabel(const NameString& label)
 {
+	NameString stateName = State ? State->Name : Func->Name;
 	for (UClass* cls = Object->Class; cls != nullptr; cls = static_cast<UClass*>(cls->BaseStruct))
 	{
-		UState* state = cls->GetState(Func->Name);
+		UState* state = cls->GetState(stateName);
 		if (state)
 		{
 			int labelIndex = state->Code->FindLabelIndex(label.IsNone() ? NameString("Begin") : label);
@@ -504,7 +509,28 @@ void Frame::GotoLabel(const NameString& label)
 			}
 		}
 	}
+	if (GotoSuperStateLabel(label.IsNone() ? NameString("Begin") : label))
+	{
+		LatentState = LatentRunState::Continue;
+		return;
+	}
 	LatentState = LatentRunState::Stop;
+}
+
+bool Frame::GotoSuperStateLabel(const NameString& label)
+{
+	// "state B extends A" without the label: UE1 runs A's code from it while the object stays in state B
+	for (UState* state = State ? State->GetSuperState() : nullptr; state; state = state->GetSuperState())
+	{
+		int labelIndex = state->Code ? state->Code->FindLabelIndex(label) : -1;
+		if (labelIndex != -1)
+		{
+			Func = state;
+			StatementIndex = labelIndex;
+			return true;
+		}
+	}
+	return false;
 }
 
 void Frame::Tick()
@@ -599,6 +625,8 @@ ExpressionEvalResult Frame::Run()
 							}
 						}
 					}
+					if (!found)
+						found = GotoSuperStateLabel(result.Label);
 					if (!found)
 					{
 						if (Object->Class)
@@ -1854,6 +1882,18 @@ ExpressionEvalResult Frame::RunExpr(Expression* statementExpr, UObject* self, UO
 								found = true;
 								break;
 							}
+						}
+					}
+
+					if (!found)
+					{
+						if (UFunction* func = FindSuperStateFunction(context, funcExpr->Name))
+						{
+							auto callresult = Frame::Call(func, context, funcArgs);
+							PopValues(funcExpr->Args.size());
+							PushValue(callresult);
+							PopExpr();
+							found = true;
 						}
 					}
 
