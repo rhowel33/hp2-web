@@ -450,11 +450,14 @@ void WatchActorCommandlet::OnCommand(DebuggerApp* console, const std::string& ar
 		return;
 	}
 
-	NameString targetName(words[0]);
+	// Spawned actors can reuse a map actor's name: "Name#2" picks the second actor with that name
+	size_t hash = words[0].find('#');
+	int skip = hash != std::string::npos ? std::max(std::atoi(words[0].c_str() + hash + 1), 1) - 1 : 0;
+	NameString targetName(words[0].substr(0, hash));
 	UActor* target = nullptr;
 	for (UActor* actor : engine->Level->Actors)
 	{
-		if (actor && actor->Name == targetName)
+		if (actor && actor->Name == targetName && skip-- == 0)
 		{
 			target = actor;
 			break;
@@ -529,5 +532,6 @@ void WatchActorCommandlet::OnCommand(DebuggerApp* console, const std::string& ar
 
 void WatchActorCommandlet::OnPrintHelp(DebuggerApp* console)
 {
-	console->WriteOutput("watchactor <actor> [seconds] [near] [property...]   e.g. watchactor firecrabSmall0 20 near TimeUntilNextFire" + console->NewLine());
+	console->WriteOutput("watchactor <actor>[#n] [seconds] [near] [property...]   e.g. watchactor firecrabSmall0 20 near TimeUntilNextFire" + console->NewLine());
+	console->WriteOutput("    #n picks the n-th actor with that name (spawned actors can reuse a map actor's name)" + console->NewLine());
 }
