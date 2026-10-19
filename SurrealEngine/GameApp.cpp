@@ -17,6 +17,7 @@
 #include "Packages/Engine/UViewport.h"
 #include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
 #include "Packages/Engine/Resources/Level/ULevel.h"
+#include "Packages/Engine/Subsystems/USurrealAudioDevice.h"
 #include "Packages/Core/Properties/UProperty.h"
 #include "Packages/Core/UClass.h"
 #include <emscripten.h>
@@ -168,6 +169,23 @@ extern "C" EMSCRIPTEN_KEEPALIVE const char* SurrealListSpellTargets()
 			continue;
 		vec3 location = actor->Location();
 		result += actor->Name.ToString() + " " + actor->Class->Name.ToString() + " " + std::to_string((int)location.x) + "," + std::to_string((int)location.y) + "," + std::to_string((int)location.z) + " " + spell + "; ";
+	}
+	return result.c_str();
+}
+
+// The sounds playing right now: "Channel n: Vol: v Name; ...", like the audio stats overlay. For testing from the browser
+extern "C" EMSCRIPTEN_KEEPALIVE const char* SurrealPlayingSounds()
+{
+	static std::string result;
+	result.clear();
+	if (!engine || !engine->audiodev)
+		return result.c_str();
+	Array<std::string> lines;
+	engine->audiodev->AddStats(lines);
+	for (const std::string& line : lines)
+	{
+		if (line.find(": None") == std::string::npos)
+			result += line + "; ";
 	}
 	return result.c_str();
 }
