@@ -10,6 +10,8 @@
 #include "Packages/Engine/Resources/Level/ULevel.h"
 #include "Packages/Engine/Resources/Mesh/UMesh.h"
 #include "Packages/Engine/Resources/Level/UModel.h"
+#include "Packages/Engine/Resources/Level/UPolys.h"
+#include "Packages/Engine/Resources/Textures/UTexture.h"
 #include "Packages/Engine/Actors/Brush/UBrush.h"
 #include "Math/coords.h"
 
@@ -169,6 +171,36 @@ void PropsCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 		}
 		console->WriteOutput("    from (" + std::to_string((int)bmin.x) + "," + std::to_string((int)bmin.y) + "," + std::to_string((int)bmin.z) + ") to (" +
 			std::to_string((int)bmax.x) + "," + std::to_string((int)bmax.y) + "," + std::to_string((int)bmax.z) + ")" + console->NewLine());
+		return;
+	}
+
+	// "props <actor> polys": a brush actor's polygons in the world, with their normal, poly flags and texture
+	if (words.size() == 2 && words[1] == "polys")
+	{
+		UBrush* brush = UObject::TryCast<UBrush>(found);
+		UModel* model = found->Brush();
+		if (!brush || !model || !model->Polys)
+		{
+			console->WriteOutput("    not a brush" + console->NewLine());
+			return;
+		}
+		mat4 rotate = Coords::Rotation(found->Rotation()).ToMatrix();
+		vec3 scale = brush->MainScale().Scale;
+		for (const Poly& poly : model->Polys->Polys)
+		{
+			vec3 bmin(1e9f), bmax(-1e9f);
+			for (const vec3& p : poly.Vertices)
+			{
+				vec3 world = found->Location() + (rotate * vec4((p - found->PrePivot()) * scale, 1.0f)).xyz();
+				bmin = vec3(std::min(bmin.x, world.x), std::min(bmin.y, world.y), std::min(bmin.z, world.z));
+				bmax = vec3(std::max(bmax.x, world.x), std::max(bmax.y, world.y), std::max(bmax.z, world.z));
+			}
+			vec3 normal = (rotate * vec4(poly.Normal, 0.0f)).xyz();
+			char text[256];
+			std::snprintf(text, sizeof(text), "    normal (%.2f,%.2f,%.2f) flags 0x%x from (%d,%d,%d) to (%d,%d,%d) ", normal.x, normal.y, normal.z, poly.PolyFlags,
+				(int)bmin.x, (int)bmin.y, (int)bmin.z, (int)bmax.x, (int)bmax.y, (int)bmax.z);
+			console->WriteOutput(text + (poly.Texture ? poly.Texture->Name.ToString() : std::string("no texture")) + console->NewLine());
+		}
 		return;
 	}
 
