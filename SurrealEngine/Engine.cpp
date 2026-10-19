@@ -345,7 +345,10 @@ void Engine::RunFrame()
 			LoadFromSaveFile(url);
 			PossessSavedPlayer();
 			if (LaunchInfo.IsHarryPotter2())
+			{
 				RestoreHarryPotter2Music();
+				RepairHarryPotter2SpellBook();
+			}
 		}
 
 		if (!ClientTravelInfo.URL.Map.empty())
@@ -795,6 +798,46 @@ void Engine::RestoreHarryPotter2Music()
 			HP2PlayingMusic[handle] = song;
 		LogMessage("Restored music " + song);
 	}
+}
+
+void Engine::RepairHarryPotter2SpellBook()
+{
+	// Saves written while a class reference travelled as a blank transient object (see ObjectTravelInfo) load with an
+	// empty harry.SpellBook, so nothing can be cast. A real save always holds the three spells harry.PreBeginPlay
+	// adds, and each spell lesson's closing cutscene moves the story to the next game state right after
+	// SpellLessonTrigger.EndLesson adds the spell, so the book can be rebuilt from the game state.
+	UActor* harry = viewport->Actor();
+	UProperty* spellBook = harry ? harry->GetMemberProperty("SpellBook") : nullptr;
+	if (!spellBook)
+		return;
+	void* slots = harry->GetProperty(spellBook);
+	for (int i = 0; i < spellBook->ArrayDimension; i++)
+	{
+		if (*static_cast<UObject**>(spellBook->GetElement(slots, i)))
+			return;
+	}
+
+	// harry.ConvertGameStateToNumber: the last three characters of e.g. "GSTATE090"
+	std::string gameState = GetHarryPotter2GameState();
+	int stateNumber = gameState.size() >= 3 ? std::atoi(gameState.substr(gameState.size() - 3).c_str()) : 0;
+
+	struct Lesson { const char* spellClass; int learnedBy; };
+	static const Lesson spells[] =
+	{
+		{ "HGame.spellFlipendo", 0 }, { "HGame.spellLumos", 0 }, { "HGame.spellAlohomora", 0 },
+		{ "HGame.spellRictusempra", 30 }, // 02080DADARictaEnd: changegamestate gstate030
+		{ "HGame.spellSkurge", 60 },      // 05060CharmSkurgEnd: gstate060
+		{ "HGame.spellDiffindo", 90 },    // 08060HerbDiffEnd: gstate090
+		{ "HGame.spellSpongify", 140 }    // 13060SpongeEnd: gstate140
+	};
+	for (const Lesson& lesson : spells)
+	{
+		if (stateNumber < lesson.learnedBy)
+			continue;
+		if (UClass* cls = packages->FindClass(lesson.spellClass))
+			CallEvent(harry, "AddToSpellBook", { ExpressionValue::ObjectValue(cls) });
+	}
+	LogMessage("The save had an empty spell book; restored the spells learned by " + gameState);
 }
 
 void Engine::SaveHarryPotter2GameIfQueued()

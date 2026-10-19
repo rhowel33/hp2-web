@@ -259,6 +259,7 @@ private:
 	void SaveThumbnail(const std::string& filename, int width, int height);
 	void SaveHarryPotter2GameIfQueued();
 	void RestoreHarryPotter2Music();
+	void RepairHarryPotter2SpellBook();
 	std::string GetSaveMapNameKey(int slotNum) const;
 	void GetLevelInfoObject();
 	void GetLevelObject();

@@ -3,6 +3,7 @@
 #include "ObjectTravelInfo.h"
 #include "Packages/Core/UClass.h"
 #include "Packages/Core/Properties/UObjectProperty.h"
+#include "Packages/Core/Properties/UClassProperty.h"
 #include "Packages/Engine/Actors/UActor.h"
 #include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
 #include "Engine.h"
@@ -11,6 +12,16 @@
 #include <string>
 #include <sstream>
 #include <algorithm>
+
+// Only object references travel as travel objects. A class reference travels as its name, Class'Package.Name', like
+// any other value: carried as an object it arrived as a blank Class object in the transient package (HP2's
+// harry.SpellBook), which still passed the None checks but was dropped by the next save, losing every spell.
+static UObjectProperty* TravelObjectProperty(UProperty* property)
+{
+	if (UObject::TryCast<UClassProperty>(property))
+		return nullptr;
+	return UObject::TryCast<UObjectProperty>(property);
+}
 
 std::string ActorTravelInfo::Create(UPlayerPawn* pawn, bool transferItems)
 {
@@ -32,7 +43,7 @@ std::string ActorTravelInfo::Create(UPlayerPawn* pawn, bool transferItems)
 			UObject* cur = processList[i];
 			for (UProperty* property : cur->GetAllTravelProperties())
 			{
-				if (auto objProperty = UObject::TryCast<UObjectProperty>(property))
+				if (auto objProperty = TravelObjectProperty(property))
 				{
 					for (int i = 0; i < property->ArrayDimension; i++)
 					{
@@ -96,7 +107,7 @@ ActorTravelInfo::TravelObject ActorTravelInfo::CreateObject(UObject* travelObjec
 			key += "[" + std::to_string(index) + "]";
 		void* element = property->GetElement(travelObject->GetProperty(property), index);
 
-		if (auto objProperty = UObject::TryCast<UObjectProperty>(property))
+		if (auto objProperty = TravelObjectProperty(property))
 		{
 			UObject* value = *static_cast<UObject**>(element);
 			std::string name;
@@ -117,8 +128,9 @@ ActorTravelInfo::TravelObject ActorTravelInfo::CreateObject(UObject* travelObjec
 			if (!name.empty())
 				info.Properties[key] = name;
 		}
-		else
+		else if (!UObject::TryCast<UClassProperty>(property) || *static_cast<UObject**>(element))
 		{
+			// (a None class stays behind like a None object reference)
 			info.Properties[key] = property->PrintValue(element);
 		}
 		}
@@ -207,7 +219,7 @@ Array<UObject*> ActorTravelInfo::Accept(UPlayerPawn* pawn, const std::string& tr
 			const std::string& value = it->second;
 			void* element = property->GetElement(acceptedObject->GetProperty(property), index);
 
-			if (auto objProperty = UObject::TryCast<UObjectProperty>(property))
+			if (auto objProperty = TravelObjectProperty(property))
 			{
 				auto obj = static_cast<UObject**>(element);
 				if (value != "None")
