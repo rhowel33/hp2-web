@@ -544,7 +544,7 @@ void RealCastCommandlet::OnCommand(DebuggerApp* console, const std::string& args
 					UObject* possible = objectProperty(cursor, "aPossibleTarget");
 					cursorInfo = " | cursor " + static_cast<UActor*>(cursor)->GetStateName().ToString() + " current=" + (current ? current->Name.ToString() : std::string("None")) +
 						" possible=" + (possible ? possible->Name.ToString() : std::string("None")) + " hit=" + cursor->GetPropertyAsString("bHitSomething") +
-						" end=" + cursor->GetPropertyAsString("vLOS_End");
+						" end=" + cursor->GetPropertyAsString("vLOS_End") + " | player " + pawn->GetStateName().ToString() + " aiming=" + pawn->GetPropertyAsString("bIsAiming");
 				}
 				engine->InputEvent(IK_LeftMouse, IST_Release);
 				step = Step::Watching;
