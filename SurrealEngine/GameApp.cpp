@@ -88,14 +88,22 @@ extern "C" EMSCRIPTEN_KEEPALIVE void SurrealSetPlayerPosition(float x, float y, 
 	player->ViewRotation().Yaw = yaw;
 }
 
-// Location and state of an actor in the current level, such as "Mover19". For testing from the browser
-extern "C" EMSCRIPTEN_KEEPALIVE const char* SurrealDescribeActor(const char* name)
+// Location and state of an actor in the current level, plus any properties named after it ("SpellCursor0/aCurrentTarget/bHitSomething").
+// For testing from the browser
+extern "C" EMSCRIPTEN_KEEPALIVE const char* SurrealDescribeActor(const char* nameAndProperties)
 {
 	static std::string result;
 	result.clear();
 	if (!engine || !engine->Level)
 		return result.c_str();
-	NameString actorName = name;
+	std::vector<std::string> parts;
+	std::string text = nameAndProperties;
+	for (size_t start = 0, end; start <= text.size(); start = end + 1)
+	{
+		end = std::min(text.find('/', start), text.size());
+		parts.push_back(text.substr(start, end - start));
+	}
+	NameString actorName = parts[0];
 	for (UActor* actor : engine->Level->Actors)
 	{
 		if (actor && actor->Name == actorName)
@@ -104,6 +112,17 @@ extern "C" EMSCRIPTEN_KEEPALIVE const char* SurrealDescribeActor(const char* nam
 			result = std::to_string((int)location.x) + "," + std::to_string((int)location.y) + "," + std::to_string((int)location.z) + " yaw=" + std::to_string(actor->Rotation().Yaw) + " state=" + actor->GetStateName().ToString();
 			if (UPawn* pawn = UObject::TryCast<UPawn>(actor))
 				result += " view=" + std::to_string(pawn->ViewRotation().Yaw) + "," + std::to_string(pawn->ViewRotation().Pitch);
+			for (size_t i = 1; i < parts.size(); i++)
+			{
+				try
+				{
+					result += " " + parts[i] + "=" + actor->GetPropertyAsString(parts[i]);
+				}
+				catch (const std::exception&)
+				{
+					result += " " + parts[i] + "=?";
+				}
+			}
 			break;
 		}
 	}
