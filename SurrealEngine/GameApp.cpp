@@ -16,6 +16,7 @@
 #include "Package/PackageManager.h"
 #include "Packages/Engine/UViewport.h"
 #include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
+#include "Packages/Engine/Resources/Level/ULevel.h"
 #include <emscripten.h>
 
 // The browser must get control back after every frame, so the engine is driven from its main loop
@@ -85,6 +86,28 @@ extern "C" EMSCRIPTEN_KEEPALIVE void SurrealSetPlayerPosition(float x, float y, 
 	player->SetRotation(rotation);
 	player->DesiredRotation().Yaw = yaw;
 	player->ViewRotation().Yaw = yaw;
+}
+
+// Location and state of an actor in the current level, such as "Mover19". For testing from the browser
+extern "C" EMSCRIPTEN_KEEPALIVE const char* SurrealDescribeActor(const char* name)
+{
+	static std::string result;
+	result.clear();
+	if (!engine || !engine->Level)
+		return result.c_str();
+	NameString actorName = name;
+	for (UActor* actor : engine->Level->Actors)
+	{
+		if (actor && actor->Name == actorName)
+		{
+			vec3 location = actor->Location();
+			result = std::to_string((int)location.x) + "," + std::to_string((int)location.y) + "," + std::to_string((int)location.z) + " yaw=" + std::to_string(actor->Rotation().Yaw) + " state=" + actor->GetStateName().ToString();
+			if (UPawn* pawn = UObject::TryCast<UPawn>(actor))
+				result += " view=" + std::to_string(pawn->ViewRotation().Yaw) + "," + std::to_string(pawn->ViewRotation().Pitch);
+			break;
+		}
+	}
+	return result.c_str();
 }
 #endif
 
