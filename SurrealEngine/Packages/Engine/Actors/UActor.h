@@ -621,6 +621,9 @@ public:
 	float SleepTimeLeft = 0.0f;
 	vec3 gravityVector;
 
+	// Velocity before the current physics step (HP2 pawns bank into the change)
+	vec3 PhysicsOldVelocity = vec3(0.0f);
+
 	// Index in level Actors array
 	int Index = -1;
 

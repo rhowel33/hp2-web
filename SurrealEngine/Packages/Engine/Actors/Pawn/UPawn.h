@@ -17,6 +17,7 @@ public:
 
 	void Tick(float elapsed) override;
 	void TickRotating(float elapsed) override;
+	void TickRotatingHP2(float elapsed);
 
 	void InitActorZone() override;
 	void UpdateActorZone() override;

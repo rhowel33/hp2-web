@@ -3,9 +3,11 @@
 #include "UPawn.h"
 #include "VM/ScriptCall.h"
 #include "VM/Frame.h"
+#include "Packages/Core/UClass.h"
 #include "Packages/Engine/Actors/Info/ULevelInfo.h"
 #include "Packages/Engine/Actors/Inventory/UWeapon.h"
 #include "Utils/Logger.h"
+#include "Math/coords.h"
 #include "Engine.h"
 
 void UPawn::Tick(float elapsed)
@@ -193,14 +195,15 @@ void UPawn::TickRotating(float elapsed)
 			UActor::TickRotating(elapsed);
 			return;
 		}
-		if (!bRotateToDesired() && !IsA("PlayerPawn"))
+		// The player runs physicsRotation every tick (it also banks him), everyone else only while turning
+		if (!IsA("PlayerPawn") && (!bRotateToDesired() || Rotation() == DesiredRotation()))
 			return;
+		TickRotatingHP2(elapsed);
+		return;
 	}
-	else
-	{
-		bRotateToDesired() = true;
-		bFixedRotationDir() = false;
-	}
+
+	bRotateToDesired() = true;
+	bFixedRotationDir() = false;
 
 	if (Rotation() == DesiredRotation())
 		return;
@@ -235,6 +238,76 @@ void UPawn::TickRotating(float elapsed)
 	}
 }
 
+void UPawn::TickRotatingHP2(float elapsed)
+{
+	// HP2's APawn::physicsRotation: yaw and pitch turn toward DesiredRotation at RotationRate. A move made while falling
+	// gives the pawn a pitch (rotateToward only flattens it for walking pawns), e.g. Harry dropping out of the pipe at
+	// the start of Adv11aCorridor, and it turns back to 0 once he walks again.
+	// The float to int conversions round to nearest like the original (a truncated roll never levels out)
+	auto round = [](float value) { return (int)std::lround(value); };
+	bool wasAtDesired = Rotation() == DesiredRotation();
+	Rotator rot = Rotation();
+
+	if (DesiredRotation().Yaw != rot.Yaw)
+		rot.Yaw = Rotator::TurnToShortest(rot.Yaw, DesiredRotation().Yaw, std::abs(round(RotationRate().Yaw * elapsed)));
+	if (DesiredRotation().Pitch != rot.Pitch)
+		rot.Pitch = Rotator::TurnToShortest(rot.Pitch, DesiredRotation().Pitch, std::abs(round(RotationRate().Pitch * elapsed)));
+
+	// Roll banks into the sideways acceleration, at most RotationRate.Roll, and levels out when the pawn is slow or
+	// stops accelerating
+	if (RotationRate().Roll < 1)
+	{
+		rot.Roll = 0;
+	}
+	else
+	{
+		vec3 accel = elapsed > 0.0f ? (Velocity() - PhysicsOldVelocity) * (1.0f / elapsed) : vec3(0.0f);
+		bool slowWalk = Physics() == PHYS_Walking && dot(Velocity(), Velocity()) < 40000.0f;
+		if (slowWalk || dot(accel, accel) <= 10000.0f)
+		{
+			float smooth = std::min(8.0f * elapsed, 1.0f);
+			if (rot.Roll < 0x8000)
+				rot.Roll = round(rot.Roll * (1.0f - smooth));
+			else
+				rot.Roll = round(rot.Roll + (0x10000 - rot.Roll) * smooth);
+		}
+		else
+		{
+			float maxRoll = Physics() == PHYS_Walking ? 4096.0f : 28000.0f;
+			vec3 x, y, z;
+			Coords::Rotation(Rotator(rot.Pitch, rot.Yaw, 0)).GetAxes(x, y, z);
+			float side = dot(accel, y);
+			float bank = AccelRate() != 0.0f ? side * maxRoll / AccelRate() : 0.0f;
+			int targetRoll;
+			if (side > 0.0f)
+				targetRoll = std::min(round(bank), RotationRate().Roll);
+			else
+				targetRoll = std::max(round(bank + 65536.0f), 0x10000 - RotationRate().Roll);
+
+			// Blend from the current roll on the same side of zero as the target
+			int curRoll = Rotation().Roll & 0xffff;
+			if (targetRoll <= 0x8000)
+			{
+				if (curRoll > 0x8000)
+					curRoll -= 0x10000;
+			}
+			else if (curRoll < 0x8000)
+			{
+				curRoll += 0x10000;
+			}
+			float smooth = std::min(5.0f * elapsed, 1.0f);
+			rot.Roll = round(targetRoll * smooth + curRoll * (1.0f - smooth));
+		}
+	}
+
+	Rotation() = rot;
+
+	if (!wasAtDesired && Rotation() == DesiredRotation())
+	{
+		CallEvent(this, EventName::EndedRotation);
+	}
+}
+
 bool UPawn::TickRotateTo(const vec3& target)
 {
 	if (Physics() == PHYS_Spider)
@@ -253,6 +326,19 @@ bool UPawn::TickRotateTo(const vec3& target)
 
 bool UPawn::TickMoveTo(const vec3& target)
 {
+	if (engine->LaunchInfo.IsHarryPotter2() && Physics() == PHYS_Falling)
+	{
+		// HP2's APawn::moveToward doesn't finish a move while the pawn falls (MoveTimer isn't checked), so the pitch
+		// rotateToward gives it on the way down goes back to 0 once it walks again. Only in a low gravity zone does it
+		// steer in the air, giving up when the destination is more than 100 above.
+		UZoneInfo* zone = Region().Zone;
+		if (!zone || zone->ZoneGravity().z <= zone->Class->GetDefaultObject<UZoneInfo>()->ZoneGravity().z * 0.9f)
+			return false;
+		vec2 delta = target.xy() - Location().xy();
+		Acceleration() = dot(delta, delta) > 0.0f ? vec3(normalize(delta) * AccelRate(), 0.0f) : vec3(0.0f);
+		return Velocity().z < 0.0f && Location().z + 100.0f < target.z;
+	}
+
 	if (MoveTimer() < 0.0f)
 		return true;
 

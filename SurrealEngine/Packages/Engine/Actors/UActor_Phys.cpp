@@ -21,6 +21,7 @@ void UActor::TickPhysics(float elapsed)
 		int mode = Physics();
 		if (mode != PHYS_None)
 		{
+			PhysicsOldVelocity = Velocity();
 			switch (mode)
 			{
 			case PHYS_Walking: TickWalking(physTimeElapsed); break;
