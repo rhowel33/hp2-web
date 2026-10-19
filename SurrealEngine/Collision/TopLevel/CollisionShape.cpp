@@ -12,7 +12,7 @@ namespace
 	{
 		CT_AlignedCylinder,       // Vertical cylinder; CollisionWidth moves it up or down
 		CT_OrientedCylinder,      // Cylinder turned with the actor
-		CT_Box,                   // Box turned with the actor: CollisionRadius X, CollisionWidth Y, CollisionHeight Z
+		CT_Box,                   // Box turned with the actor: CollisionRadius X, CollisionWidth (or the radius) Y, CollisionHeight Z
 		CT_Shape,                 // From the brush or mesh (brushes collide through their model already)
 		CT_AlignedOvalCylinder,   // Vertical elliptic cylinder: CollisionWidth along X, CollisionRadius along Y
 		CT_OrientedOvalCylinder   // As above, turned with the actor
@@ -55,8 +55,9 @@ bool CollisionShape::Get(UActor* actor, CollisionShape& shape)
 		oriented = true;
 		break;
 	case CT_Box:
+		// UBox::GetCollisionExtent: without a CollisionWidth the box is as wide as it is deep (many cutscene volumes)
 		shape.Type = Box;
-		shape.Extents = dvec3(radius, width, height);
+		shape.Extents = dvec3(radius, width != 0.0 ? width : radius, height);
 		oriented = true;
 		break;
 	case CT_AlignedOvalCylinder:

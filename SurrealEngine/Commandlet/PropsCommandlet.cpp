@@ -92,6 +92,27 @@ void PropsCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 		return;
 	}
 
+	// "props line x0 y0 z0 x1 y1 z1": everything a zero-extent line hits (actors and level), closest first. A second list
+	// is the level only as a visibility trace (skipping NF_NotVisBlocking geometry).
+	if (words.size() == 7 && words[0] == "line")
+	{
+		vec3 from((float)std::atof(words[1].c_str()), (float)std::atof(words[2].c_str()), (float)std::atof(words[3].c_str()));
+		vec3 to((float)std::atof(words[4].c_str()), (float)std::atof(words[5].c_str()), (float)std::atof(words[6].c_str()));
+		for (bool visibilityOnly : { false, true })
+		{
+			console->WriteOutput(std::string(visibilityOnly ? "  level as a visibility trace:" : "  actors and level:") + console->NewLine());
+			for (const CollisionHit& hit : engine->Level->Collision.Trace(from, to, 0.0f, 0.0f, !visibilityOnly, true, visibilityOnly))
+			{
+				vec3 at = from + (to - from) * hit.Fraction;
+				std::string what = hit.Actor ? hit.Actor->Name.ToString() + " (" + hit.Actor->Class->Name.ToString() + ") radius=" + std::to_string((int)hit.Actor->CollisionRadius()) +
+					" height=" + std::to_string((int)hit.Actor->CollisionHeight()) + " collidetype=" + hit.Actor->GetPropertyAsString("CollideType") + " width=" + hit.Actor->GetPropertyAsString("CollisionWidth") : std::string("level");
+				console->WriteOutput("    t=" + std::to_string(hit.Fraction) + " dist=" + std::to_string((int)length(at - from)) + " at (" + std::to_string((int)at.x) + "," + std::to_string((int)at.y) + "," +
+					std::to_string((int)at.z) + ") normal=(" + std::to_string(hit.Normal.x).substr(0, 5) + "," + std::to_string(hit.Normal.y).substr(0, 5) + "," + std::to_string(hit.Normal.z).substr(0, 5) + ") " + what + console->NewLine());
+			}
+		}
+		return;
+	}
+
 	NameString target(words[0]);
 	UActor* found = nullptr;
 	for (UActor* actor : engine->Level->Actors)
