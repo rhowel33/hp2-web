@@ -815,16 +815,25 @@ void Engine::SaveHarryPotter2GameIfQueued()
 			CallEvent(actor, "PreSaveGame");
 	}
 
-	SaveGameToSlot(0, "");
-	if (window)
-		SaveThumbnail((packages->GetSaveFolderPath() / "Save0.bmp").string(), 160, 120);
+	// A save that fails (say the file is held open by something else) loses that save, not the game: the actors still
+	// get PostSaveGame, which takes the loading screen away
+	try
+	{
+		SaveGameToSlot(0, "");
+		if (window)
+			SaveThumbnail((packages->GetSaveFolderPath() / "Save0.bmp").string(), 160, 120);
 
-	// Music isn't part of the level: the triggers that started it have already fired. Keep a list next to the save.
-	std::string music;
-	for (const auto& it : HP2PlayingMusic)
-		music += it.second + "\n";
-	File::write_all_text((packages->GetSaveFolderPath() / "Save0.music.txt").string(), music);
-	LogMessage("Saved game to " + (packages->GetSaveFolderPath() / ("Save0." + packages->GetSaveExtension())).string());
+		// Music isn't part of the level: the triggers that started it have already fired. Keep a list next to the save.
+		std::string music;
+		for (const auto& it : HP2PlayingMusic)
+			music += it.second + "\n";
+		File::write_all_text((packages->GetSaveFolderPath() / "Save0.music.txt").string(), music);
+		LogMessage("Saved game to " + (packages->GetSaveFolderPath() / ("Save0." + packages->GetSaveExtension())).string());
+	}
+	catch (const std::exception& e)
+	{
+		LogMessage("Could not save the game: " + std::string(e.what()));
+	}
 
 	actors = Level->Actors;
 	for (UActor* actor : actors)
