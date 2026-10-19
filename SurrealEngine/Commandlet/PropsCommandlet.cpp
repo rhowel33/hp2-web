@@ -46,15 +46,15 @@ void PropsCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 		return;
 	}
 
-	// "props near <x> <y> <z> <radius>": list actors near a point
-	if (words.size() == 5 && words[0] == "near")
+	// "props near <x> <y> <z> <radius> [class]": list actors near a point, optionally only those of a class
+	if ((words.size() == 5 || words.size() == 6) && words[0] == "near")
 	{
 		vec3 center((float)std::atof(words[1].c_str()), (float)std::atof(words[2].c_str()), (float)std::atof(words[3].c_str()));
 		float radius = (float)std::atof(words[4].c_str());
 		int count = 0;
 		for (UActor* actor : engine->Level->Actors)
 		{
-			if (!actor)
+			if (!actor || (words.size() == 6 && !actor->IsA(NameString(words[5]))))
 				continue;
 			vec3 d = actor->Location() - center;
 			float dist = length(d);
@@ -260,4 +260,5 @@ void PropsCommandlet::OnPrintHelp(DebuggerApp* console)
 {
 	console->WriteOutput("Syntax: props <actor or class name> <property> [property...]" + console->NewLine());
 	console->WriteOutput("        props <actor or class name> set <property> <value>" + console->NewLine());
+	console->WriteOutput("        props near <x> <y> <z> <radius> [class]" + console->NewLine());
 }

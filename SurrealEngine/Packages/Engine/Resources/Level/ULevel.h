@@ -41,6 +41,7 @@ public:
 	void Save(PackageStreamWriter* stream) override;
 
 	void Tick(float elapsed, bool gamePaused);
+	void CleanupDestroyed(bool force);
 
 	Array<LevelReachSpec> ReachSpecs;
 	UModel* Model = nullptr;
@@ -48,6 +49,9 @@ public:
 	CollisionSystem Collision;
 	LightSystem Light;
 	std::map<std::string, std::string> TravelInfo;
+
+	// Actors destroyed since the last CleanupDestroyed
+	int DestroyedSinceCleanup = 0;
 
 private:
 	void TickActor(float elapsed, UActor* actor);

@@ -5,8 +5,12 @@
 #include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
 #include "Packages/Engine/Actors/NavigationPoint/UNavigationPoint.h"
 #include "Packages/Engine/Resources/Level/UModel.h"
+#include "Packages/Core/UClass.h"
+#include "Packages/Core/Properties/UObjectProperty.h"
+#include "Packages/Core/Properties/UStructProperty.h"
 #include "Engine.h"
 #include "VM/ScriptCall.h"
+#include <unordered_map>
 
 ULevel::ULevel(NameString name, UClass* base, ObjectFlags flags) : ULevelBase(name, base, flags)
 {
@@ -130,4 +134,70 @@ void ULevel::Tick(float elapsed, bool gamePaused)
 	Actors.swap(newActorList);
 
 	ticked = !ticked;
+
+	CleanupDestroyed(false);
+}
+
+// The object and struct properties of a class or struct, the only ones that can reference an actor (UE1's UStruct::PropertyLink)
+static const Array<UProperty*>& GetReferenceProperties(UStruct* type)
+{
+	static std::unordered_map<UStruct*, Array<UProperty*>> cache;
+	auto it = cache.find(type);
+	if (it != cache.end())
+		return it->second;
+
+	Array<UProperty*> properties;
+	for (UProperty* prop : type->Properties)
+	{
+		if (UObject::TryCast<UObjectProperty>(prop))
+		{
+			properties.push_back(prop);
+		}
+		else if (auto structProp = UObject::TryCast<UStructProperty>(prop))
+		{
+			if (structProp->Struct && !GetReferenceProperties(structProp->Struct).empty())
+				properties.push_back(prop);
+		}
+	}
+	return cache[type] = std::move(properties);
+}
+
+static void ClearDestroyedActorReferences(UStruct* type, uint8_t* data)
+{
+	for (UProperty* prop : GetReferenceProperties(type))
+	{
+		void* base = data + prop->DataOffset.DataOffset;
+		for (int i = 0; i < prop->ArrayDimension; i++)
+		{
+			if (auto structProp = UObject::TryCast<UStructProperty>(prop))
+			{
+				ClearDestroyedActorReferences(structProp->Struct, static_cast<uint8_t*>(prop->GetElement(base, i)));
+			}
+			else
+			{
+				UObject*& obj = *static_cast<UObject**>(prop->GetElement(base, i));
+				UActor* actor = UObject::TryCast<UActor>(obj);
+				if (actor && actor->bDeleteMe())
+					obj = nullptr;
+			}
+		}
+	}
+}
+
+void ULevel::CleanupDestroyed(bool force)
+{
+	// UE1's ULevel::CleanupDestroyed, called at the end of every level tick: references to destroyed actors stay
+	// valid until 128 of them have piled up (or a cleanup is forced), then every reference to them from the remaining
+	// actors' object and struct properties becomes None (UStruct::CleanupDestroyed).
+	// Scripts rely on this, e.g. HP2's CreatureGenerator only gets its creature slots back this way. Without it, its
+	// NumCreatures count runs negative, and it spawns students it never removes.
+	if (DestroyedSinceCleanup < 128 && !force)
+		return;
+	DestroyedSinceCleanup = 0;
+
+	for (UActor* actor : Actors)
+	{
+		if (actor && actor->PropertyData.Class)
+			ClearDestroyedActorReferences(actor->PropertyData.Class, static_cast<uint8_t*>(actor->PropertyData.Data));
+	}
 }

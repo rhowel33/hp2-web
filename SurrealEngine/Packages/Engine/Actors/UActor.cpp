@@ -192,6 +192,7 @@ bool UActor::Destroy()
 	if (Index == -1)
 		throw std::runtime_error("Actor index was never set!");
 	level->Actors[Index] = nullptr;
+	level->DestroyedSinceCleanup++;
 
 	return true;
 }
