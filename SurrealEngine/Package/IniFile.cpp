@@ -26,6 +26,10 @@ IniFile::IniFile(const std::string& filename)
 	std::string sectionName;
 	while (ReadLine(text, pos, line))
 	{
+		std::string rawLine = line;
+		while (!line.empty() && (line.back() == ' ' || line.back() == '\t'))
+			line.pop_back();
+
 		// Skip comments and empty lines
 		// While ini files have ; as their comment indicator, some files in Wheel of Time use the good ol' // for some reason
 		if (line.empty() || line[0] == ';' || (line[0] == '/' && line[1] == '/'))
@@ -48,6 +52,8 @@ IniFile::IniFile(const std::string& filename)
 				size_t valuepos = line.find_first_not_of(" \t", equalpos + 1);
 				if (valuepos != std::string::npos)
 					value = line.substr(valuepos);
+				else // UE1 keeps a value of only whitespace. HP2's cutscene scripts end at the first empty line_N, and TransfigClass.int has a line that is a single tab.
+					value = rawLine.substr(equalpos + 1);
 
 				if (!name.empty())
 				{
@@ -98,10 +104,6 @@ bool IniFile::ReadLine(const std::string& text, size_t& pos, std::string& line)
 		pos++;
 
 	size_t endpos = pos;
-
-	// Skip whitespace at end of line
-	while (endpos > startpos && (text[endpos - 1] == ' ' || text[endpos - 1] == '\t' || text[endpos - 1] == '\r' || text[endpos - 1] == '\n'))
-		endpos--;
 
 	// Read newline
 	while (pos < text.size() && (text[pos] == '\r' || text[pos] == '\n'))
