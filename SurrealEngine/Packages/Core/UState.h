@@ -31,4 +31,7 @@ public:
 
 	UFunction* GetFunction(const NameString& name) { auto it = Functions.find(name); if (it != Functions.end()) return it->second; else return nullptr; }
 	std::map<NameString, UFunction*> Functions;
+
+	// The state this one extends ("state B extends A"), or the parent class's state of the same name it overrides
+	UState* GetSuperState();
 };

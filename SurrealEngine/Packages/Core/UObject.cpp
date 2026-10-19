@@ -80,6 +80,7 @@ void UObject::Load(ObjectStream* stream)
 				if (index != -1)
 				{
 					StateFrame = std::make_shared<Frame>(this, func, index, true);
+					StateFrame->SetStateNode(state);
 					if (latentAction >= 0 && (size_t)latentAction < NativeFunctions::LatentActionByIndex.size())
 					{
 						StateFrame->SetLatentState(NativeFunctions::LatentActionByIndex[latentAction]);
@@ -133,11 +134,10 @@ void UObject::Save(PackageStreamWriter* stream)
 {
 	if (AllFlags(Flags, ObjectFlags::HasStack))
 	{
-		// func and state: in this engine's VM, a StateFrame can only ever be suspended in
-		// state code, so func (raw StateFrame->Func) and state (StateFrame->Func cast to
-		// UState) always point at the same object here.
+		// func and state: a StateFrame can only ever be suspended in state code. func is the state
+		// whose code runs, which is a state that state extends when it has no code of its own.
 		UStruct* func = StateFrame ? StateFrame->GetFunc() : nullptr;
-		UState* state = StateFrame ? UObject::TryCast<UState>(StateFrame->GetFunc()) : nullptr;
+		UState* state = StateFrame ? StateFrame->GetState() : nullptr;
 		int32_t latentAction = 0;
 		int offset = -1;
 
@@ -385,9 +385,9 @@ bool UObject::IsEventEnabled(EventName name) const
 	if (nameIndex < 64) // Probe event
 	{
 		bool foundProbe = false;
-		if (StateFrame && StateFrame->GetFunc())
+		if (StateFrame && StateFrame->GetState())
 		{
-			UState* state = static_cast<UState*>(StateFrame->GetFunc());
+			UState* state = StateFrame->GetState();
 
 			// Probe is in the ignore list ('ignores' keyword in unrealscript)
 			if ((state->IgnoreMask & (1ULL << nameIndex)) == 0)
@@ -480,7 +480,7 @@ Array<UProperty*> UObject::GetAllTravelProperties()
 
 NameString UObject::GetStateName() const
 {
-	return StateFrame && StateFrame->GetFunc() ? StateFrame->GetFunc()->Name : NameString();
+	return StateFrame && StateFrame->GetState() ? StateFrame->GetState()->Name : NameString();
 }
 
 void UObject::GotoState(NameString stateName, const NameString& labelName)
@@ -521,7 +521,7 @@ void UObject::GotoState(NameString stateName, const NameString& labelName)
 	if (!StateFrame)
 		StateFrame = std::make_shared<Frame>(this, nullptr, 0, true);
 
-	UState* oldState = (UState*)StateFrame->GetFunc();
+	UState* oldState = StateFrame->GetState();
 
 	if (oldState && oldState != newState)
 		CallEvent(this, EventName::EndState);

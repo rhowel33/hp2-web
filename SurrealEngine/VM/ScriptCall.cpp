@@ -122,6 +122,9 @@ UFunction* FindEventFunction(UObject* Context, const NameString& name)
 		}
 	}
 
+	if (UFunction* func = FindSuperStateFunction(Context, name))
+		return func;
+
 	// Search normal member functions next
 
 	for (UClass* cls = Context->Class; cls != nullptr; cls = static_cast<UClass*>(cls->BaseStruct))
@@ -133,5 +136,17 @@ UFunction* FindEventFunction(UObject* Context, const NameString& name)
 		}
 	}
 
+	return nullptr;
+}
+
+UFunction* FindSuperStateFunction(UObject* Context, const NameString& name)
+{
+	// A state inherits the functions of the state it extends ("state B extends A")
+	UState* state = Context->StateFrame ? Context->StateFrame->GetState() : nullptr;
+	for (state = state ? state->GetSuperState() : nullptr; state; state = state->GetSuperState())
+	{
+		if (UFunction* func = state->GetFunction(name))
+			return func;
+	}
 	return nullptr;
 }

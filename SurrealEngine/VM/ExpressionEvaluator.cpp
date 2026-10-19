@@ -4,6 +4,7 @@
 #include "Expression.h"
 #include "Bytecode.h"
 #include "Frame.h"
+#include "ScriptCall.h"
 #include "NativeFunc.h"
 #include "Engine.h"
 #include "Package/PackageManager.h"
@@ -635,6 +636,12 @@ void ExpressionEvaluator::Expr(VirtualFunctionExpression* expr)
 				return;
 			}
 		}
+	}
+
+	if (UFunction* func = FindSuperStateFunction(Context, expr->Name))
+	{
+		Call(func, expr->Args);
+		return;
 	}
 
 	// Search normal member functions next
