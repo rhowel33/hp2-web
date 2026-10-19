@@ -189,8 +189,36 @@ void USurrealAudioDevice::Update(const mat4& listener)
 	UpdateMusic();
 
 	m_Device->SetMusicVolume(MusicVolume / 255.0f);
-	m_Device->SetSoundVolume(SoundVolume / 255.0f * 0.5f);
+	m_Device->SetSoundVolume(Muted ? 0.0f : SoundVolume / 255.0f * 0.5f);
 	m_Device->Update();
+}
+
+bool USurrealAudioDevice::Exec(const Array<std::string>& args)
+{
+	std::string command = args[0];
+	for (char& c : command) c = std::toupper(c);
+
+	// HP2's HPConsole sends MUTESOUNDS every tick while a cutscene is skipped and UNMUTESOUNDS once at the end (handled by its ALAudio).
+	// The skipped dialogue and effects must not be heard, so they are stopped and new ones aren't started. Ambient sounds keep going silently.
+	if (command == "MUTESOUNDS")
+	{
+		if (!Muted)
+		{
+			for (size_t i = 0; i < PlayingSounds.size(); i++)
+			{
+				if ((PlayingSounds[i].Id & 14) != SLOT_Ambient * 2)
+					StopSound(i);
+			}
+			Muted = true;
+		}
+		return true;
+	}
+	else if (command == "UNMUTESOUNDS")
+	{
+		Muted = false;
+		return true;
+	}
+	return false;
 }
 
 void USurrealAudioDevice::StartAmbience()
@@ -408,6 +436,9 @@ bool USurrealAudioDevice::PlaySound(UActor* Actor, int Id, USound* Sound, vec3 L
 	if (!m_Viewport || !Sound)
 		return false;
 
+	if (Muted && (Id & 14) != SLOT_Ambient * 2)
+		return false;
+
 	// Allocate a new slot if requested
 	if ((Id & 14) == 2 * SLOT_None)
 		Id = 16 * --FreeSlot;
@@ -557,6 +588,9 @@ void USurrealAudioDevice::StopSounds()
 
 	m_Device->PlayMusic(nullptr);
 	m_Viewport = nullptr;
+
+	// A new level never starts muted, even if a skip was cut short by the level change
+	Muted = false;
 }
 
 void USurrealAudioDevice::BreakpointTriggered()

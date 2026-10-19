@@ -1985,7 +1985,7 @@ std::string Engine::ConsoleCommand(UObject* context, const std::string& commandl
 	}
 	else
 	{
-		if (!ExecCommand(args))
+		if (!audiodev->Exec(args) && !ExecCommand(args))
 		{
 			LogMessage("Unknown command: " + commandline);
 			found = false;

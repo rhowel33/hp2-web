@@ -73,6 +73,9 @@ public:
 	void StopMusicHandle(int handle, float fadeOutTime);
 	void StopAllMusic(float fadeOutTime);
 
+	// Console commands the audio subsystem handles itself, like UE1's UAudioSubsystem::Exec. Returns false for other commands
+	bool Exec(const Array<std::string>& args);
+
 	void BreakpointTriggered();
 	void AddStats(Array<std::string>& lines);
 
@@ -99,4 +102,5 @@ private:
 	int CurrentMusicHandle = 0;
 	int NextMusicHandle = 1;
 	int FreeSlot = 0x07ffffff;
+	bool Muted = false;
 };
