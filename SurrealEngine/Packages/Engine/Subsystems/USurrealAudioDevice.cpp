@@ -18,6 +18,38 @@
 
 static float square(float x) { return x * x; }
 
+static uint8_t FractionToVolume(double fraction)
+{
+	return (uint8_t)std::round(std::clamp(fraction, 0.0, 1.0) * 255.0);
+}
+
+// HP2's scripts use the volumes of its ALAudio, which are floats from 0 to 1, while ours are bytes like Galaxy's.
+// Its options page shows int(volume * 100) on the sliders, so it gets the slider step plus half a step: the int() can't drop that to the step
+// below, and opening the page again doesn't creep the volume down.
+static std::string VolumeToString(uint8_t volume)
+{
+	if (!engine->LaunchInfo.IsHarryPotter2())
+		return IniPropertyConverter<uint8_t>::ToString(volume);
+	int percent = (int)std::round(volume * 100.0f / 255.0f);
+	return IniPropertyConverter<float>::ToString((percent + 0.5f) / 100.0f);
+}
+
+static uint8_t VolumeFromString(const std::string& value)
+{
+	if (!engine->LaunchInfo.IsHarryPotter2())
+		return IniPropertyConverter<uint8_t>::FromString(value);
+	return FractionToVolume(std::atof(value.c_str()));
+}
+
+// The ini always has bytes, but older builds stored HP2's 0 to 1 volumes there as they came, which read as nearly silent
+static uint8_t VolumeFromIni(const IniFile& iniFile, const NameString& section, const NameString& keyName, uint8_t defaultValue)
+{
+	std::string value = iniFile.GetValue(section, keyName, IniPropertyConverter<uint8_t>::ToString(defaultValue));
+	if (value.find('.') != std::string::npos)
+		return FractionToVolume(std::atof(value.c_str()));
+	return IniPropertyConverter<uint8_t>::FromString(value);
+}
+
 std::string USurrealAudioDevice::GetPropertyAsString(const NameString& propertyName) const
 {
 	if (propertyName == "Class")
@@ -49,9 +81,9 @@ std::string USurrealAudioDevice::GetPropertyAsString(const NameString& propertyN
 	else if (propertyName == "Channels")
 		return IniPropertyConverter<int>::ToString(Channels);
 	else if (propertyName == "MusicVolume")
-		return IniPropertyConverter<uint8_t>::ToString(MusicVolume);
+		return VolumeToString(MusicVolume);
 	else if (propertyName == "SoundVolume")
-		return IniPropertyConverter<uint8_t>::ToString(SoundVolume);
+		return VolumeToString(SoundVolume);
 	else if (propertyName == "AmbientFactor")
 		return IniPropertyConverter<float>::ToString(AmbientFactor);
 
@@ -88,15 +120,20 @@ void USurrealAudioDevice::SetPropertyFromString(const NameString& propertyName, 
 	else if (propertyName == "Channels")
 		Channels = IniPropertyConverter<int>::FromString(value);
 	else if (propertyName == "MusicVolume")
-		MusicVolume = IniPropertyConverter<uint8_t>::FromString(value);
+		MusicVolume = VolumeFromString(value);
 	else if (propertyName == "SoundVolume")
-		SoundVolume = IniPropertyConverter<uint8_t>::FromString(value);
+		SoundVolume = VolumeFromString(value);
 	else if (propertyName == "AmbientFactor")
 		AmbientFactor = IniPropertyConverter<float>::FromString(value);
 	else
 		LogMessage("Setting unknown property for SurrealAudioDevice: " + propertyName.ToString());
 
-	engine->packages->SetIniValue("System", Class, propertyName, value);
+	if (propertyName == "MusicVolume")
+		engine->packages->SetIniValue("System", Class, propertyName, IniPropertyConverter<uint8_t>::ToString(MusicVolume));
+	else if (propertyName == "SoundVolume")
+		engine->packages->SetIniValue("System", Class, propertyName, IniPropertyConverter<uint8_t>::ToString(SoundVolume));
+	else
+		engine->packages->SetIniValue("System", Class, propertyName, value);
 }
 
 void USurrealAudioDevice::LoadProperties(const NameString& from)
@@ -119,8 +156,8 @@ void USurrealAudioDevice::LoadProperties(const NameString& from)
 	Latency = IniPropertyConverter<int>::FromIniFile(*engine->packages->GetIniFile("System"), name_from, "Latency", Latency);
 	OutputRate = IniPropertyConverter<AudioFrequency>::FromIniFile(*engine->packages->GetIniFile("System"), name_from, "OutputRate", OutputRate);
 	Channels = IniPropertyConverter<int>::FromIniFile(*engine->packages->GetIniFile("System"), name_from, "Channels", Channels);
-	MusicVolume = IniPropertyConverter<uint8_t>::FromIniFile(*engine->packages->GetIniFile("System"), name_from, "MusicVolume", MusicVolume);
-	SoundVolume = IniPropertyConverter<uint8_t>::FromIniFile(*engine->packages->GetIniFile("System"), name_from, "SoundVolume", SoundVolume);
+	MusicVolume = VolumeFromIni(*engine->packages->GetIniFile("System"), name_from, "MusicVolume", MusicVolume);
+	SoundVolume = VolumeFromIni(*engine->packages->GetIniFile("System"), name_from, "SoundVolume", SoundVolume);
 	AmbientFactor = IniPropertyConverter<float>::FromIniFile(*engine->packages->GetIniFile("System"), name_from, "AmbientFactor", AmbientFactor);
 }
 
@@ -216,6 +253,20 @@ bool USurrealAudioDevice::Exec(const Array<std::string>& args)
 	else if (command == "UNMUTESOUNDS")
 	{
 		Muted = false;
+		return true;
+	}
+	else if (command == "SETVOLUMES")
+	{
+		// HP2's options page: "SETVOLUMES MUSIC=0.5" or "SETVOLUMES SOUND=0.5", from 0 to 1. The page sets the ini values separately
+		for (size_t i = 1; i < args.size(); i++)
+		{
+			std::string arg = args[i];
+			for (char& c : arg) c = std::toupper(c);
+			if (arg.rfind("MUSIC=", 0) == 0)
+				MusicVolume = FractionToVolume(std::atof(arg.c_str() + 6));
+			else if (arg.rfind("SOUND=", 0) == 0)
+				SoundVolume = FractionToVolume(std::atof(arg.c_str() + 6));
+		}
 		return true;
 	}
 	return false;
