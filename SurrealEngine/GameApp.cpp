@@ -91,6 +91,22 @@ extern "C" EMSCRIPTEN_KEEPALIVE void SurrealSetPlayerPosition(float x, float y, 
 	player->ViewRotation().Yaw = yaw;
 }
 
+// Moves any actor in the current level, touching what it lands in like the player teleport does. For testing from the browser
+extern "C" EMSCRIPTEN_KEEPALIVE void SurrealSetActorPosition(const char* name, float x, float y, float z)
+{
+	if (!engine || !engine->Level)
+		return;
+	NameString actorName = name;
+	for (UActor* actor : engine->Level->Actors)
+	{
+		if (actor && actor->Name == actorName)
+		{
+			actor->SetLocation(vec3(x, y, z));
+			break;
+		}
+	}
+}
+
 // Location and state of an actor in the current level, plus any properties named after it ("SpellCursor0/aCurrentTarget/bHitSomething").
 // For testing from the browser
 extern "C" EMSCRIPTEN_KEEPALIVE const char* SurrealDescribeActor(const char* nameAndProperties)
