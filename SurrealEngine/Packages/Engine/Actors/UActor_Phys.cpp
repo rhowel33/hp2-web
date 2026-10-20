@@ -12,6 +12,7 @@
 #include "Packages/Engine/Actors/Info/ULevelInfo.h"
 #include "Packages/Engine/Resources/Level/ULevel.h"
 #include "Packages/Engine/Resources/Level/UModel.h"
+#include "Packages/Engine/Resources/Level/UPolys.h"
 
 void UActor::TickPhysics(float elapsed)
 {
@@ -447,6 +448,45 @@ bool UActor::IsBlockedByHP2(UActor* other)
 		(blockedLikePlayer(other) ? bBlockPlayers() : bBlockActors());
 }
 
+// Where a brush actor is in the world: UModel::GetCollisionBoundingBox, the box stored with the brush model (built
+// from its polygons) placed like the actor, as the collision hash places movers. A box around the model's Points
+// instead could be far too big: the short GridMovers in HP2's Ch1Rictusempra have points no polygon uses some 1280
+// units away, so every push hit a wall at once. A brush without a stored box is bounded by its polygons.
+bool UActor::GetBrushWorldBounds(vec3& bmin, vec3& bmax)
+{
+	UBrush* brush = UObject::TryCast<UBrush>(this);
+	UModel* model = Brush();
+	if (!brush || !model)
+		return false;
+
+	mat4 objectToWorld = mat4::translate(Location()) * Coords::Rotation(Rotation()).ToMatrix() * mat4::scale(brush->MainScale().Scale) * mat4::translate(-PrePivot());
+	if (model->BoundingBox.IsValid)
+	{
+		BBox box = model->BoundingBox.transform(objectToWorld);
+		bmin = box.min;
+		bmax = box.max;
+		return true;
+	}
+
+	bool found = false;
+	bmin = vec3(1e9f);
+	bmax = vec3(-1e9f);
+	if (model->Polys)
+	{
+		for (const Poly& poly : model->Polys->Polys)
+		{
+			for (const vec3& p : poly.Vertices)
+			{
+				vec3 world = (objectToWorld * vec4(p, 1.0f)).xyz();
+				bmin = vec3(std::min(bmin.x, world.x), std::min(bmin.y, world.y), std::min(bmin.z, world.z));
+				bmax = vec3(std::max(bmax.x, world.x), std::max(bmax.y, world.y), std::max(bmax.z, world.z));
+				found = true;
+			}
+		}
+	}
+	return found;
+}
+
 // HP2's MoveActor also sweeps movers along their moves: the brush's bounding box (shrunk by 0.51) against the actors
 // when the mover collides with actors, and against the level when it collides with the world (GridMovers do, so they
 // stop at the walls of their puzzle). Movers whose MoverEncroachType is one of HP2's "Really" ones (4 and up) don't
@@ -454,19 +494,10 @@ bool UActor::IsBlockedByHP2(UActor* other)
 CollisionHit UActor::SweepHP2Mover(const vec3& delta)
 {
 	UMover* mover = UObject::TryCast<UMover>(this);
-	UModel* model = Brush();
-	if (!mover || !model || model->Points.empty() || mover->MoverEncroachType() > 3 || !(bCollideActors() || bCollideWorld()))
+	vec3 bmin, bmax;
+	if (!mover || mover->MoverEncroachType() > 3 || !(bCollideActors() || bCollideWorld()) || !GetBrushWorldBounds(bmin, bmax))
 		return {};
 
-	mat4 rotate = Coords::Rotation(Rotation()).ToMatrix();
-	vec3 scale = mover->MainScale().Scale;
-	vec3 bmin(1e9f), bmax(-1e9f);
-	for (const vec3& p : model->Points)
-	{
-		vec3 world = Location() + (rotate * vec4((p - PrePivot()) * scale, 1.0f)).xyz();
-		bmin = vec3(std::min(bmin.x, world.x), std::min(bmin.y, world.y), std::min(bmin.z, world.z));
-		bmax = vec3(std::max(bmax.x, world.x), std::max(bmax.y, world.y), std::max(bmax.z, world.z));
-	}
 	vec3 center = (bmin + bmax) * 0.5f;
 	vec3 extent = (bmax - bmin) * 0.5f - 0.51f;
 	if (extent.x <= 0.0f || extent.y <= 0.0f || extent.z <= 0.0f)

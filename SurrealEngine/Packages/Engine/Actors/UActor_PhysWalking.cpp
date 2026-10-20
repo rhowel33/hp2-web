@@ -285,12 +285,33 @@ bool UActor::FindHP2Mount(UPawn* pawn, const vec3& location, const Rotator& rota
 
 bool UActor::TryHP2Mount(UPawn* pawn, const CollisionHit& hit)
 {
+	// Mount only climbs the level and movers: it reads the climbable flag from a BSP surface (Hit.Primitive must be a
+	// UModel). A blocking volume whose side is flush with a climbable wall can come out of the move's trace ahead of
+	// the wall; in Ch1Rictusempra BlockPlayer6 fills the pit under the crab pillars, its sides flush with theirs, and
+	// Harry could never climb the lowered pillars. Then climb the level or mover surface right behind the volume.
+	CollisionHit wall = hit;
+	if (hit.Actor && !hit.Actor->Brush())
+	{
+		wall = CollisionHit();
+		vec3 start = Location();
+		for (const CollisionHit& behind : XLevel()->Collision.Trace(start, start - hit.Normal * 2.0f, CollisionHeight(), CollisionRadius(), true, true, false))
+		{
+			if (!behind.Actor || (behind.Actor->Brush() && behind.Actor != this))
+			{
+				wall = behind;
+				break;
+			}
+		}
+		if (wall.Fraction >= 1.0f)
+			return false;
+	}
+
 	vec3 delta;
-	if (!FindHP2Mount(pawn, Location(), Rotation(), hit, delta))
+	if (!FindHP2Mount(pawn, Location(), Rotation(), wall, delta))
 		return false;
 
 	// Stand on what we climb (harry's Mount stores Base as MountBase, so he rides movers up)
-	SetBase(hit.Actor ? hit.Actor : Level(), true);
+	SetBase(wall.Actor ? wall.Actor : Level(), true);
 	CallEvent(pawn, "Mount", { ExpressionValue::VectorValue(delta) });
 	return true;
 }

@@ -450,6 +450,7 @@ public:
 	CollisionHit TryMove(const vec3& delta, bool dryRun = false, bool isOwnBaseBlocking = true);
 	bool IsBlockedByHP2(UActor* other);
 	CollisionHit SweepHP2Mover(const vec3& delta);
+	bool GetBrushWorldBounds(vec3& bmin, vec3& bmax);
 
 	// Debugger: log what one actor runs into, touches and is destroyed by (the "cast" command follows its spell)
 	static UActor* DebugTraceActor;
