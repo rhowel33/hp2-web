@@ -230,6 +230,34 @@ void PropsCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 		return;
 	}
 
+	// "props <mover> sweep <dx> <dy> <dz>": what HP2's mover sweep along that move runs into (every hit, and the one
+	// that stops it)
+	if (words.size() == 5 && words[1] == "sweep")
+	{
+		vec3 delta((float)std::atof(words[2].c_str()), (float)std::atof(words[3].c_str()), (float)std::atof(words[4].c_str()));
+		vec3 bmin, bmax;
+		if (!found->GetBrushWorldBounds(bmin, bmax))
+		{
+			console->WriteOutput("    not a brush" + console->NewLine());
+			return;
+		}
+		vec3 center = (bmin + bmax) * 0.5f;
+		vec3 extent = (bmax - bmin) * 0.5f - 0.51f;
+		auto hitText = [&](const CollisionHit& hit)
+		{
+			char text[200];
+			std::snprintf(text, sizeof(text), "t=%f normal=(%.3f,%.3f,%.3f) ", hit.Fraction, hit.Normal.x, hit.Normal.y, hit.Normal.z);
+			return text + (hit.Actor ? hit.Actor->Name.ToString() + " (" + hit.Actor->Class->Name.ToString() + ")" + (found->IsBlockedByHP2(hit.Actor) ? " blocks" : " passes") : std::string("level"));
+		};
+		console->WriteOutput("    box centre " + std::to_string((int)center.x) + "," + std::to_string((int)center.y) + "," + std::to_string((int)center.z) + " extent " +
+			std::to_string(extent.x) + "," + std::to_string(extent.y) + "," + std::to_string(extent.z) + console->NewLine());
+		for (const CollisionHit& hit : found->XLevel()->Collision.Trace(center, center + delta, extent.z, std::max(extent.x, extent.y), found->bCollideActors(), found->bCollideWorld(), false))
+			console->WriteOutput("    " + hitText(hit) + console->NewLine());
+		CollisionHit stop = found->SweepHP2Mover(delta);
+		console->WriteOutput("    stops at " + (stop.Fraction < 1.0f ? hitText(stop) : std::string("nothing")) + console->NewLine());
+		return;
+	}
+
 	// "props <actor> polys": a brush actor's polygons in the world, with their normal, poly flags and texture
 	if (words.size() == 2 && words[1] == "polys")
 	{
