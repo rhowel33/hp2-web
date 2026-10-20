@@ -503,14 +503,61 @@ CollisionHit UActor::SweepHP2Mover(const vec3& delta)
 	if (extent.x <= 0.0f || extent.y <= 0.0f || extent.z <= 0.0f)
 		return {};
 
-	// The collision system sweeps boxes with a square base, which fits the square GridMover blocks
+	// The collision system sweeps boxes with a square base. That fits the square GridMover blocks, but a thin door gets
+	// a box as deep as it is wide: Ch1Rictusempra's snail-hole doors, 7 units thick, stuck on the candles on the wall
+	// above them. So an actor hit counts only where the mover's real box, moved along delta, meets the actor's bounds.
+	CollisionHit first;
 	for (const CollisionHit& hit : XLevel()->Collision.Trace(center, center + delta, extent.z, std::max(extent.x, extent.y), bCollideActors(), bCollideWorld(), false))
 	{
 		if (hit.Actor == this || (hit.Actor && (hit.Actor->IsBasedOn(this) || !IsBlockedByHP2(hit.Actor))))
 			continue;
-		return hit;
+
+		CollisionHit blocking = hit;
+		if (hit.Actor && !hit.Actor->Brush())
+		{
+			// The actor's collision shape, or its cylinder
+			vec3 actorCenter = hit.Actor->Location();
+			vec3 actorExtent(hit.Actor->CollisionRadius(), hit.Actor->CollisionRadius(), hit.Actor->CollisionHeight());
+			CollisionShape shape;
+			if (CollisionShape::Get(hit.Actor, shape))
+				shape.GetBounds(actorCenter, actorExtent);
+			vec3 boxMin = actorCenter - actorExtent - extent, boxMax = actorCenter + actorExtent + extent;
+			float enter = 0.0f, leave = 1.0f;
+			vec3 normal(0.0f);
+			bool misses = false;
+			for (int axis = 0; axis < 3 && !misses; axis++)
+			{
+				if (std::abs(delta[axis]) < 1e-6f)
+				{
+					misses = center[axis] < boxMin[axis] || center[axis] > boxMax[axis];
+					continue;
+				}
+				float t0 = (boxMin[axis] - center[axis]) / delta[axis], t1 = (boxMax[axis] - center[axis]) / delta[axis];
+				float sideNormal = -1.0f;
+				if (t0 > t1)
+				{
+					std::swap(t0, t1);
+					sideNormal = 1.0f;
+				}
+				if (t0 > enter)
+				{
+					enter = t0;
+					normal = vec3(0.0f);
+					normal[axis] = sideNormal;
+				}
+				leave = std::min(leave, t1);
+				misses = enter > leave;
+			}
+			if (misses)
+				continue;
+			blocking.Fraction = enter;
+			if (enter > 0.0f)
+				blocking.Normal = normal;
+		}
+		if (blocking.Fraction < first.Fraction)
+			first = blocking;
 	}
-	return {};
+	return first;
 }
 
 CollisionHit UActor::TryMove(const vec3& delta, bool dryRun, bool isOwnBaseBlocking)

@@ -247,7 +247,16 @@ void PropsCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 		{
 			char text[200];
 			std::snprintf(text, sizeof(text), "t=%f normal=(%.3f,%.3f,%.3f) ", hit.Fraction, hit.Normal.x, hit.Normal.y, hit.Normal.z);
-			return text + (hit.Actor ? hit.Actor->Name.ToString() + " (" + hit.Actor->Class->Name.ToString() + ")" + (found->IsBlockedByHP2(hit.Actor) ? " blocks" : " passes") : std::string("level"));
+			std::string bounds;
+			CollisionShape shape;
+			if (hit.Actor && !hit.Actor->Brush() && CollisionShape::Get(hit.Actor, shape))
+			{
+				vec3 c, e;
+				shape.GetBounds(c, e);
+				bounds = " bounds (" + std::to_string((int)(c.x - e.x)) + "," + std::to_string((int)(c.y - e.y)) + "," + std::to_string((int)(c.z - e.z)) + ")-(" +
+					std::to_string((int)(c.x + e.x)) + "," + std::to_string((int)(c.y + e.y)) + "," + std::to_string((int)(c.z + e.z)) + ")";
+			}
+			return text + (hit.Actor ? hit.Actor->Name.ToString() + " (" + hit.Actor->Class->Name.ToString() + ")" + (found->IsBlockedByHP2(hit.Actor) ? " blocks" : " passes") + bounds : std::string("level"));
 		};
 		console->WriteOutput("    box centre " + std::to_string((int)center.x) + "," + std::to_string((int)center.y) + "," + std::to_string((int)center.z) + " extent " +
 			std::to_string(extent.x) + "," + std::to_string(extent.y) + "," + std::to_string(extent.z) + console->NewLine());
