@@ -13,6 +13,8 @@
 #include "Packages/Engine/Resources/Level/UPolys.h"
 #include "Packages/Engine/Resources/Textures/UTexture.h"
 #include "Packages/Engine/Actors/Brush/UBrush.h"
+#include "Packages/Engine/Actors/Brush/UMover.h"
+#include "Collision/TopLevel/CollisionShape.h"
 #include "Math/coords.h"
 
 PropsCommandlet::PropsCommandlet()
@@ -67,6 +69,70 @@ void PropsCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 			count++;
 		}
 		console->WriteOutput(std::to_string(count) + " actors" + console->NewLine());
+		return;
+	}
+
+	// "props movers": movers that may misbehave. "points +N" means a box around the brush's Points reaches N units past
+	// its stored box (it has points no polygon uses). "climbable N" counts faces with HP2's climbable flag (0x1000), and
+	// the blocking volumes listed touch the mover where it starts or at its first key position.
+	if (words.size() == 1 && words[0] == "movers")
+	{
+		int count = 0;
+		for (UActor* actor : engine->Level->Actors)
+		{
+			UMover* mover = UObject::TryCast<UMover>(actor);
+			vec3 bmin, bmax;
+			if (!mover || !mover->Brush() || !mover->GetBrushWorldBounds(bmin, bmax))
+				continue;
+			UModel* model = mover->Brush();
+
+			mat4 objectToWorld = mat4::translate(mover->Location()) * Coords::Rotation(mover->Rotation()).ToMatrix() * mat4::scale(mover->MainScale().Scale) * mat4::translate(-mover->PrePivot());
+			float overreach = 0.0f;
+			for (const vec3& p : model->Points)
+			{
+				vec3 world = (objectToWorld * vec4(p, 1.0f)).xyz();
+				overreach = std::max({ overreach, bmin.x - world.x, bmin.y - world.y, bmin.z - world.z, world.x - bmax.x, world.y - bmax.y, world.z - bmax.z });
+			}
+			int climbable = 0;
+			if (model->Polys)
+			{
+				for (const Poly& poly : model->Polys->Polys)
+				{
+					if (poly.PolyFlags & 0x1000)
+						climbable++;
+				}
+			}
+
+			std::string touching;
+			if (climbable > 0)
+			{
+				for (vec3 offset : { vec3(0.0f), mover->KeyPos()[1] - mover->KeyPos()[mover->KeyNum()] })
+				{
+					for (UActor* other : engine->Level->Actors)
+					{
+						CollisionShape shape;
+						if (!other || other == actor || other->Brush() || !other->bCollideActors() || !(other->bBlockPlayers() || other->bBlockActors()) || !CollisionShape::Get(other, shape))
+							continue;
+						vec3 center, extents;
+						shape.GetBounds(center, extents);
+						vec3 omin = center - extents, omax = center + extents;
+						vec3 mmin = bmin + offset - 2.0f, mmax = bmax + offset + 2.0f;
+						if (omin.x <= mmax.x && omax.x >= mmin.x && omin.y <= mmax.y && omax.y >= mmin.y && omin.z <= mmax.z && omax.z >= mmin.z &&
+							touching.find(other->Name.ToString()) == std::string::npos)
+							touching += " " + other->Name.ToString() + "(" + other->Class->Name.ToString() + ")";
+					}
+				}
+			}
+
+			if (overreach > 4.0f || !touching.empty())
+			{
+				console->WriteOutput(actor->Name.ToString() + " (" + actor->Class->Name.ToString() + ") tag=" + actor->Tag().ToString() + " from (" + std::to_string((int)bmin.x) + "," + std::to_string((int)bmin.y) + "," + std::to_string((int)bmin.z) +
+					") to (" + std::to_string((int)bmax.x) + "," + std::to_string((int)bmax.y) + "," + std::to_string((int)bmax.z) + ")" + (overreach > 4.0f ? " points +" + std::to_string((int)overreach) : std::string()) +
+					(climbable ? " climbable " + std::to_string(climbable) : std::string()) + (touching.empty() ? std::string() : " touching" + touching) + console->NewLine());
+				count++;
+			}
+		}
+		console->WriteOutput(std::to_string(count) + " movers listed" + console->NewLine());
 		return;
 	}
 
@@ -153,21 +219,11 @@ void PropsCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 	// "props <actor> bounds": where a brush actor (a mover) is in the world, the way the collision code places it
 	if (words.size() == 2 && words[1] == "bounds")
 	{
-		UBrush* brush = UObject::TryCast<UBrush>(found);
-		UModel* model = found->Brush();
-		if (!brush || !model || model->Points.empty())
+		vec3 bmin, bmax;
+		if (!found->GetBrushWorldBounds(bmin, bmax))
 		{
 			console->WriteOutput("    not a brush" + console->NewLine());
 			return;
-		}
-		mat4 rotate = Coords::Rotation(found->Rotation()).ToMatrix();
-		vec3 scale = brush->MainScale().Scale;
-		vec3 bmin(1e9f), bmax(-1e9f);
-		for (const vec3& p : model->Points)
-		{
-			vec3 world = found->Location() + (rotate * vec4((p - found->PrePivot()) * scale, 1.0f)).xyz();
-			bmin = vec3(std::min(bmin.x, world.x), std::min(bmin.y, world.y), std::min(bmin.z, world.z));
-			bmax = vec3(std::max(bmax.x, world.x), std::max(bmax.y, world.y), std::max(bmax.z, world.z));
 		}
 		console->WriteOutput("    from (" + std::to_string((int)bmin.x) + "," + std::to_string((int)bmin.y) + "," + std::to_string((int)bmin.z) + ") to (" +
 			std::to_string((int)bmax.x) + "," + std::to_string((int)bmax.y) + "," + std::to_string((int)bmax.z) + ")" + console->NewLine());

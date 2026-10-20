@@ -452,6 +452,11 @@ void RealCastCommandlet::OnCommand(DebuggerApp* console, const std::string& args
 	bool moveFar = std::find(words.begin(), words.end(), "far") != words.end();
 	bool stay = std::find(words.begin(), words.end(), "here") != words.end();
 
+	// "from <dx> <dy>": stand at that offset from the target, on the floor under it (to push a GridMover from one side)
+	auto fromIt = std::find(words.begin(), words.end(), "from");
+	bool useOffset = fromIt != words.end() && fromIt + 2 < words.end();
+	vec2 offset = useOffset ? vec2((float)std::atof((fromIt + 1)->c_str()), (float)std::atof((fromIt + 2)->c_str())) : vec2(0.0f);
+
 	NameString targetName(words[0]);
 	UActor* target = nullptr;
 	for (UActor* actor : engine->Level->Actors)
@@ -479,13 +484,15 @@ void RealCastCommandlet::OnCommand(DebuggerApp* console, const std::string& args
 	bool locked = false;
 	std::string states, cursorInfo, spellName = "none";
 	UActor* spellSeen = nullptr;
+	vec3 startLocation(0.0f);
 	console->FrameWatchers.push_back([=]() mutable
 	{
 		float now = engine->LevelInfo ? engine->LevelInfo->TimeSeconds() : 0.0f;
 		auto finish = [&](const std::string& result)
 		{
 			engine->InputEvent(IK_LeftMouse, IST_Release);
-			LogMessage("REALCAST " + target->Name.ToString() + " (" + target->Class->Name.ToString() + ") <- " + result);
+			vec3 moved = IsAlive(target) ? target->Location() - startLocation : vec3(0.0f);
+			LogMessage("REALCAST " + target->Name.ToString() + " (" + target->Class->Name.ToString() + ") <- " + result + (step == Step::Queued ? std::string() : " | moved " + VecStr(moved)));
 			serving++;
 			return false;
 		};
@@ -495,7 +502,15 @@ void RealCastCommandlet::OnCommand(DebuggerApp* console, const std::string& args
 				return true;
 			if (!IsAlive(target))
 				return finish("untested | the target is gone");
-			if (!stay)
+			startLocation = target->Location();
+			if (useOffset)
+			{
+				// Feet on the floor the target stands on: the bottom of a brush, or of the collision cylinder
+				vec3 bmin, bmax;
+				float floorZ = target->GetBrushWorldBounds(bmin, bmax) ? bmin.z : target->Location().z - target->CollisionHeight();
+				pawn->SetLocation(vec3(target->Location().x + offset.x, target->Location().y + offset.y, floorZ + pawn->CollisionHeight() + 2.0f));
+			}
+			else if (!stay)
 			{
 				vec3 spot;
 				if (!FindSpotNear(pawn, target, spot, moveFar))
@@ -572,7 +587,68 @@ void RealCastCommandlet::OnCommand(DebuggerApp* console, const std::string& args
 
 void RealCastCommandlet::OnPrintHelp(DebuggerApp* console)
 {
-	console->WriteOutput("realcast <actor> [far|here]   e.g. realcast ChestWood1" + console->NewLine());
+	console->WriteOutput("realcast <actor> [far|here|from <dx> <dy>]   e.g. realcast ChestWood1, realcast GridMover1 from 200 0" + console->NewLine());
+}
+
+WalkToCommandlet::WalkToCommandlet()
+{
+	SetLongFormName("walkto");
+	SetShortDescription("HP2: walk the player to a point the way a player does: turn the camera toward it and hold the forward key");
+}
+
+void WalkToCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
+{
+	// "walkto <x> <y> [secs]": HP2 moves harry relative to the camera, so the camera is turned toward the point every
+	// frame while Up is held, until harry is there or the time is up. Logs a WALKTO line every quarter second with
+	// where harry is, his state, physics and base (climbing a ledge shows as his state and a rising z).
+	UPawn* pawn = engine && engine->viewport ? engine->viewport->Actor() : nullptr;
+	float x = 0.0f, y = 0.0f, seconds = 6.0f;
+	if (!pawn || std::sscanf(args.c_str(), "%f %f %f", &x, &y, &seconds) < 2)
+	{
+		OnPrintHelp(console);
+		return;
+	}
+
+	float start = -1.0f, lastLog = -1.0f;
+	console->FrameWatchers.push_back([=]() mutable
+	{
+		float now = engine->LevelInfo ? engine->LevelInfo->TimeSeconds() : 0.0f;
+		if (start < 0.0f)
+		{
+			start = now;
+			engine->InputEvent(IK_Up, IST_Press);
+		}
+		vec3 to = vec3(x, y, pawn->Location().z) - pawn->Location();
+		bool arrived = to.x * to.x + to.y * to.y < 24.0f * 24.0f;
+		if (now - lastLog >= 0.25f || arrived || now - start >= seconds)
+		{
+			lastLog = now;
+			UObject* base = pawn->ActorBase();
+			LogMessage("WALKTO t=" + std::to_string(now - start).substr(0, 4) + " at " + VecStr(pawn->Location()) + " " + pawn->GetStateName().ToString() +
+				" physics=" + std::to_string((int)pawn->Physics()) + " base=" + (base ? base->Name.ToString() : std::string("None")));
+		}
+		if (arrived || now - start >= seconds)
+		{
+			engine->InputEvent(IK_Up, IST_Release);
+			LogMessage(std::string("WALKTO ") + (arrived ? "arrived" : "stopped short") + " at " + VecStr(pawn->Location()));
+			return false;
+		}
+
+		PropertyDataOffset camOffset = pawn->GetPropertyDataOffset("Cam");
+		UActor* cam = camOffset.DataOffset != ~(size_t)0 ? UObject::TryCast<UActor>(pawn->Value<UObject*>(camOffset)) : nullptr;
+		if (cam)
+		{
+			PropertyDataOffset destOffset = cam->GetPropertyDataOffset("rDestRotation");
+			if (destOffset.DataOffset != ~(size_t)0)
+				cam->Value<Rotator>(destOffset) = Rotator(0, Rotator::FromVector(to).Yaw, 0);
+		}
+		return true;
+	});
+}
+
+void WalkToCommandlet::OnPrintHelp(DebuggerApp* console)
+{
+	console->WriteOutput("walkto <x> <y> [secs]   e.g. walkto -336 -900 6" + console->NewLine());
 }
 
 SkipCutsCommandlet::SkipCutsCommandlet()
