@@ -16,6 +16,9 @@
 #include "Packages/Engine/Actors/Brush/UMover.h"
 #include "Collision/TopLevel/CollisionShape.h"
 #include "Math/coords.h"
+#include "VM/ScriptCall.h"
+#include "Packages/Engine/UViewport.h"
+#include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
 
 PropsCommandlet::PropsCommandlet()
 {
@@ -133,6 +136,24 @@ void PropsCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 			}
 		}
 		console->WriteOutput(std::to_string(count) + " movers listed" + console->NewLine());
+		return;
+	}
+
+	// "props event <tag>": trigger every actor with that tag, as if the player set off a trigger with that Event
+	if (words.size() == 2 && words[0] == "event")
+	{
+		UActor* player = engine->viewport ? engine->viewport->Actor() : nullptr;
+		NameString tag(words[1]);
+		int count = 0;
+		Array<UActor*> actors = engine->Level->Actors;
+		for (UActor* actor : actors)
+		{
+			if (!actor || actor->bDeleteMe() || actor->Tag() != tag)
+				continue;
+			CallEvent(actor, "Trigger", { ExpressionValue::ObjectValue(player), ExpressionValue::ObjectValue(player) });
+			count++;
+		}
+		console->WriteOutput("Triggered " + std::to_string(count) + " actors tagged " + words[1] + console->NewLine());
 		return;
 	}
 
