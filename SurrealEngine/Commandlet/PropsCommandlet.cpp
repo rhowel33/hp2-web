@@ -455,12 +455,24 @@ void PropsCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 		return;
 	}
 
-	// "props <actor> call <function>": call a script function or event on the actor, with zero/None for every parameter
-	if (words.size() == 3 && words[1] == "call")
+	// "props <actor> call <function> [actor...]": call a script function or event on the actor. The named actors are passed
+	// as the first parameters (e.g. "props GridMover2 call Bump harry0"), every other parameter is zero/None.
+	if (words.size() >= 3 && words[1] == "call")
 	{
 		try
 		{
-			CallEvent(found, NameString(words[2]));
+			Array<ExpressionValue> args;
+			for (size_t i = 3; i < words.size(); i++)
+			{
+				UActor* arg = nullptr;
+				for (UActor* actor : engine->Level->Actors)
+				{
+					if (actor && actor->Name == NameString(words[i]))
+						arg = actor;
+				}
+				args.push_back(ExpressionValue::ObjectValue(arg));
+			}
+			CallEvent(found, NameString(words[2]), args);
 			console->WriteOutput("    called " + words[2] + ", state=" + found->GetStateName().ToString() + console->NewLine());
 		}
 		catch (const std::exception& e)

@@ -41,7 +41,7 @@ void UActor::TickMovingBrush(float elapsed)
 	if (mover)
 	{
 		float timeLeft = elapsed;
-		while (timeLeft > 0.0f)
+		for (int step = 0; timeLeft > 0.0f && step < 8; step++) // a step that makes no progress mustn't spin forever
 		{
 			if (!bInterpolating())
 				break;
@@ -139,6 +139,11 @@ void UActor::TickMovingBrush(float elapsed)
 							Value<vec3>(hitNormalOffset) = hit.Normal;
 					}
 				}
+
+				// Past its key a falling mover only falls, and that already took the rest of this tick. Going round again
+				// left timeLeft unchanged: Ch2Skurge's see-saw block hung the game dropping down its hole.
+				if (falling && moverPhysAlpha >= 1.0f)
+					break;
 			}
 			else if (TryMove(targetPos - Location()).Fraction == 1.0f)
 			{

@@ -556,8 +556,9 @@ CollisionHit UActor::SweepHP2Mover(const vec3& delta)
 	if (!bCollideActors())
 		return first;
 
-	// Other movers keep the collision system's sweep
-	for (const CollisionHit& hit : XLevel()->Collision.Trace(center, center + delta, extent.z, std::max(extent.x, extent.y), true, false, false))
+	// Other movers keep the collision system's sweep. It only traces movers along with the world (the level hits it also
+	// returns are skipped here); with actors alone a falling GridMover dropped through Ch2Skurge's see-saw.
+	for (const CollisionHit& hit : XLevel()->Collision.Trace(center, center + delta, extent.z, std::max(extent.x, extent.y), true, true, false))
 	{
 		if (hit.Actor && hit.Actor != this && hit.Actor->Brush() && !hit.Actor->IsBasedOn(this) && IsBlockedByHP2(hit.Actor) && hit.Fraction < first.Fraction)
 			first = hit;
