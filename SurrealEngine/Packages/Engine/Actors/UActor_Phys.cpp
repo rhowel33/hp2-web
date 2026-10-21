@@ -2,6 +2,7 @@
 #include "Precomp.h"
 #include "UActor.h"
 #include "Collision/TopLevel/CollisionShape.h"
+#include "Collision/BottomLevel/TraceAABBModel.h"
 #include "VM/ScriptCall.h"
 #include "Engine.h"
 #include "Packages/Engine/Actors/UProjectile.h"
@@ -536,55 +537,79 @@ CollisionHit UActor::SweepHP2Mover(const vec3& delta)
 	// a box as deep as it is wide: Ch1Rictusempra's snail-hole doors, 7 units thick, stuck on the candles on the wall
 	// above them. So an actor hit counts only where the mover's real box, moved along delta, meets the actor's bounds.
 	CollisionHit first;
-	for (const CollisionHit& hit : XLevel()->Collision.Trace(center, center + delta, extent.z, std::max(extent.x, extent.y), bCollideActors(), bCollideWorld(), false))
+
+	// The level is swept with the real box. Ch2Skurge's first GridMover is a 768 by 64 beam whose ends ride in slots in
+	// the walls; a square box 768 deep reached into the walls in front and behind and blocked every push.
+	if (bCollideWorld())
 	{
-		if (hit.Actor == this || (hit.Actor && (hit.Actor->IsBasedOn(this) || !IsBlockedByHP2(hit.Actor))))
+		const double margin = 1.0; // like Collision.Trace, which stops a unit short of what it hits
+		double dist = length(to_dvec3(delta));
+		TraceAABBModel levelTrace;
+		for (CollisionHit hit : levelTrace.Trace(XLevel()->Model, to_dvec3(center), 0.0, to_dvec3(delta) / dist, dist + margin, to_dvec3(extent), false))
+		{
+			hit.Fraction = (float)(std::max((double)hit.Fraction - margin, 0.0) / dist);
+			if (hit.Fraction < first.Fraction)
+				first = hit;
+		}
+	}
+
+	if (!bCollideActors())
+		return first;
+
+	// Other movers keep the collision system's sweep
+	for (const CollisionHit& hit : XLevel()->Collision.Trace(center, center + delta, extent.z, std::max(extent.x, extent.y), true, false, false))
+	{
+		if (hit.Actor && hit.Actor != this && hit.Actor->Brush() && !hit.Actor->IsBasedOn(this) && IsBlockedByHP2(hit.Actor) && hit.Fraction < first.Fraction)
+			first = hit;
+	}
+
+	// Every other actor near the swept box is tested against the real box. A square box sweep also skips the actors it
+	// starts out overlapping: the Ectoplasma behind that beam never blocked it.
+	vec3 sweptCenter = center + delta * 0.5f;
+	vec3 sweptExtent = extent + vec3(std::abs(delta.x), std::abs(delta.y), std::abs(delta.z)) * 0.5f;
+	float sweptRadius = std::sqrt(sweptExtent.x * sweptExtent.x + sweptExtent.y * sweptExtent.y);
+	for (UActor* actor : XLevel()->Collision.CollidingActors(sweptCenter, sweptExtent.z, sweptRadius))
+	{
+		if (actor == this || actor->Brush() || actor->IsBasedOn(this) || !IsBlockedByHP2(actor))
 			continue;
 
-		CollisionHit blocking = hit;
-		if (hit.Actor && !hit.Actor->Brush())
+		// The actor's collision shape, or its cylinder
+		vec3 actorCenter = actor->Location();
+		vec3 actorExtent(actor->CollisionRadius(), actor->CollisionRadius(), actor->CollisionHeight());
+		CollisionShape shape;
+		if (CollisionShape::Get(actor, shape))
+			shape.GetBounds(actorCenter, actorExtent);
+		vec3 boxMin = actorCenter - actorExtent - extent, boxMax = actorCenter + actorExtent + extent;
+		float enter = 0.0f, leave = 1.0f;
+		vec3 normal(0.0f);
+		bool misses = false;
+		for (int axis = 0; axis < 3 && !misses; axis++)
 		{
-			// The actor's collision shape, or its cylinder
-			vec3 actorCenter = hit.Actor->Location();
-			vec3 actorExtent(hit.Actor->CollisionRadius(), hit.Actor->CollisionRadius(), hit.Actor->CollisionHeight());
-			CollisionShape shape;
-			if (CollisionShape::Get(hit.Actor, shape))
-				shape.GetBounds(actorCenter, actorExtent);
-			vec3 boxMin = actorCenter - actorExtent - extent, boxMax = actorCenter + actorExtent + extent;
-			float enter = 0.0f, leave = 1.0f;
-			vec3 normal(0.0f);
-			bool misses = false;
-			for (int axis = 0; axis < 3 && !misses; axis++)
+			if (std::abs(delta[axis]) < 1e-6f)
 			{
-				if (std::abs(delta[axis]) < 1e-6f)
-				{
-					misses = center[axis] < boxMin[axis] || center[axis] > boxMax[axis];
-					continue;
-				}
-				float t0 = (boxMin[axis] - center[axis]) / delta[axis], t1 = (boxMax[axis] - center[axis]) / delta[axis];
-				float sideNormal = -1.0f;
-				if (t0 > t1)
-				{
-					std::swap(t0, t1);
-					sideNormal = 1.0f;
-				}
-				if (t0 > enter)
-				{
-					enter = t0;
-					normal = vec3(0.0f);
-					normal[axis] = sideNormal;
-				}
-				leave = std::min(leave, t1);
-				misses = enter > leave;
-			}
-			if (misses)
+				misses = center[axis] < boxMin[axis] || center[axis] > boxMax[axis];
 				continue;
-			blocking.Fraction = enter;
-			if (enter > 0.0f)
-				blocking.Normal = normal;
+			}
+			float t0 = (boxMin[axis] - center[axis]) / delta[axis], t1 = (boxMax[axis] - center[axis]) / delta[axis];
+			float sideNormal = -1.0f;
+			if (t0 > t1)
+			{
+				std::swap(t0, t1);
+				sideNormal = 1.0f;
+			}
+			if (t0 > enter)
+			{
+				enter = t0;
+				normal = vec3(0.0f);
+				normal[axis] = sideNormal;
+			}
+			leave = std::min(leave, t1);
+			misses = enter > leave;
 		}
-		if (blocking.Fraction < first.Fraction)
-			first = blocking;
+		if (misses || enter >= first.Fraction)
+			continue;
+
+		first = CollisionHit(enter, enter > 0.0f ? normal : -normalize(delta), actor, nullptr, nullptr);
 	}
 	return first;
 }
