@@ -417,6 +417,21 @@ void PropsCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 		return;
 	}
 
+	// "props <actor> call <function>": call a script function or event on the actor, with zero/None for every parameter
+	if (words.size() == 3 && words[1] == "call")
+	{
+		try
+		{
+			CallEvent(found, NameString(words[2]));
+			console->WriteOutput("    called " + words[2] + ", state=" + found->GetStateName().ToString() + console->NewLine());
+		}
+		catch (const std::exception& e)
+		{
+			console->WriteOutput("    " + words[2] + ": " + e.what() + console->NewLine());
+		}
+		return;
+	}
+
 	// "props <actor> set <property> <value>": change a property (Location also moves the actor in the collision system)
 	if (words.size() >= 4 && words[1] == "set")
 	{

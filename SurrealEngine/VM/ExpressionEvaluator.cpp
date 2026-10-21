@@ -205,7 +205,7 @@ void ExpressionEvaluator::Expr(ClassContextExpression* expr)
 	}
 	else
 	{
-		Frame::ThrowException("Class reference is None");
+		Result.Result = StatementResult::AccessedNone;
 	}
 }
 

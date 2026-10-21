@@ -1064,7 +1064,7 @@ ExpressionEvalResult Frame::RunExpr(Expression* statementExpr, UObject* self, UO
 					}
 					else
 					{
-						Frame::ThrowException("Class reference is None");
+						result.Result = StatementResult::AccessedNone;
 						PushValue(ExpressionValue::NothingValue());
 						PopExpr();
 					}
