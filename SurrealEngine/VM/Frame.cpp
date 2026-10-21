@@ -505,6 +505,7 @@ void Frame::GotoLabel(const NameString& label)
 				Func = state;
 				StatementIndex = labelIndex;
 				LatentState = LatentRunState::Continue;
+				HasCode = true;
 				return;
 			}
 		}
@@ -512,9 +513,11 @@ void Frame::GotoLabel(const NameString& label)
 	if (GotoSuperStateLabel(label.IsNone() ? NameString("Begin") : label))
 	{
 		LatentState = LatentRunState::Continue;
+		HasCode = true;
 		return;
 	}
 	LatentState = LatentRunState::Stop;
+	HasCode = false;
 }
 
 bool Frame::GotoSuperStateLabel(const NameString& label)
@@ -536,7 +539,12 @@ bool Frame::GotoSuperStateLabel(const NameString& label)
 void Frame::Tick()
 {
 	if (LatentState == LatentRunState::Continue)
-		Run();
+	{
+		if (HasCode)
+			Run();
+		else
+			LatentState = LatentRunState::Stop;
+	}
 }
 
 ExpressionEvalResult Frame::Run()
@@ -632,6 +640,7 @@ ExpressionEvalResult Frame::Run()
 						if (Object->Class)
 							LogMessage(Object->Class->Name.ToString() + "." + Func->Name.ToString() + ": GotoLabel (" + result.Label.ToString() + "): Label not found");
 						LatentState = LatentRunState::Stop;
+						HasCode = false;
 						result.Result = StatementResult::Stop;
 						return result;
 					}
@@ -640,6 +649,7 @@ ExpressionEvalResult Frame::Run()
 			break;
 		case StatementResult::Stop:
 			LatentState = LatentRunState::Stop;
+			HasCode = false;
 			return result;
 		case StatementResult::Return:
 			// Package 61 and earlier transfered the return value in an out parameter

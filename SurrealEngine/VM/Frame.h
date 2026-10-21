@@ -77,6 +77,7 @@ public:
 
 	void SetState(UStruct* func);
 	void SetLatentState(LatentRunState state) { LatentState = state; }
+	void SetHasCode(bool value) { HasCode = value; }
 	void GotoLabel(const NameString& label);
 	bool GotoSuperStateLabel(const NameString& label);
 	void Tick();
@@ -103,6 +104,11 @@ private:
 	size_t StatementIndex = 0;
 	LatentRunState LatentState = LatentRunState::Continue;
 	Array<std::unique_ptr<Iterator>> Iterators;
+
+	// UE1 clears a state frame's code pointer at "stop" and when GotoState finds no label, and a latent action that
+	// finishes after that has no code to resume. Another object can start one on this frame: HP2's VendorManager calls
+	// harry.TurnTo (latent) while harry sits in stateCutIdle, whose code is just "stop".
+	bool HasCode = true;
 
 	ExpressionEvalResult Run();
 	void ProcessSwitch(const ExpressionValue& condition);

@@ -101,6 +101,7 @@ void UObject::Load(ObjectStream* stream)
 				state->LoadNow();
 				StateFrame = std::make_shared<Frame>(this, state, 0, true);
 				StateFrame->SetLatentState(LatentRunState::Stop);
+				StateFrame->SetHasCode(false);
 			}
 		}
 		else if (state)
