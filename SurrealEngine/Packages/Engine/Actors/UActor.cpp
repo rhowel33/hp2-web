@@ -139,6 +139,15 @@ bool UActor::Destroy()
 	if (bDeleteMe())
 		return true;
 
+	// UE1's ULevel::DestroyActor first sends EndState to an actor that is in a state, and is done if that destroyed it.
+	// HP2's FinalStar ends its challenge from PickupProp.EndState, and that state's code finishes with Destroy().
+	if (StateFrame && StateFrame->GetState())
+	{
+		CallEvent(this, EventName::EndState);
+		if (bDeleteMe())
+			return true;
+	}
+
 	if (this == DebugTraceActor)
 	{
 		// The script line that called Destroy: the first frame below Actor.Destroy itself
