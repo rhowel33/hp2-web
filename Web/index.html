@@ -21,7 +21,7 @@
 	.link[hidden] { display: none; }
 	#folder { display: none; }
 	#status { margin-top: 1rem; min-height: 1.5em; color: #aaa; }
-	#status.error { color: #f77; }
+	#status.error { color: #f77; white-space: pre-wrap; overflow-wrap: anywhere; }
 	#capture-hint { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); padding: .4rem .9rem; border-radius: 6px; background: rgba(0, 0, 0, .75); color: #fff; pointer-events: none; }
 	#capture-hint[hidden] { display: none; }
 	#log { position: fixed; left: 0; right: 0; bottom: 0; max-height: 35vh; overflow: auto; margin: 0; padding: 8px; font: 12px/1.35 ui-monospace, monospace; white-space: pre-wrap; background: rgba(0, 0, 0, .8); color: #bbb; }
@@ -73,6 +73,9 @@
 		forgetButton.disabled = busy;
 	}
 
+	// The error that stopped the engine. Its message and call stack arrive as the following error lines
+	let crashText = null;
+
 	function log(text, isError) {
 		const line = document.createElement('div');
 		line.textContent = text;
@@ -84,9 +87,13 @@
 		logPanel.scrollTop = logPanel.scrollHeight;
 		(isError ? console.error : console.log)(text);
 		if (isError && text.startsWith('Execution could not continue')) {
+			crashText = text;
 			overlay.hidden = false;
 			captureHint.hidden = true;
-			setStatus(text, true);
+			setStatus(crashText, true);
+		} else if (isError && crashText !== null && crashText.split('\n').length < 20) {
+			crashText += '\n' + text;
+			setStatus(crashText, true);
 		}
 	}
 
