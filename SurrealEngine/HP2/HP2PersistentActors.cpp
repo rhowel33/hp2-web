@@ -94,6 +94,98 @@ namespace
 		return nullptr;
 	}
 
+	// Leaving a level that had been loaded from a save used to write its state as PActors_Save<n>.txt, after the save
+	// slot's package. Hand such a file to the level it came from: its actors must be this level's by name and class, and
+	// most must still be within a couple of units of where the map places them.
+	void AdoptStrayFile(ULevel* level, const std::string& mapName)
+	{
+		fs::path folder = engine->packages->GetSaveFolderPath();
+		std::error_code ec;
+		if (!fs::exists(folder, ec))
+			return;
+
+		const std::string strayPrefix = std::string(FilePrefix) + "Save";
+		for (const auto& entry : fs::directory_iterator(folder, ec))
+		{
+			std::string stem = entry.path().stem().string();
+			if (!entry.is_regular_file() || entry.path().extension() != ".txt" || stem.rfind(strayPrefix, 0) != 0 || stem.size() == strayPrefix.size())
+				continue;
+			if (!std::all_of(stem.begin() + strayPrefix.size(), stem.end(), [](char c) { return c >= '0' && c <= '9'; }))
+				continue;
+
+			Array<std::string> lines;
+			try
+			{
+				lines = File::read_all_lines(entry.path().string());
+			}
+			catch (const std::exception&)
+			{
+				continue;
+			}
+			if (lines.empty() || lines[0].rfind("SEPA 1", 0) != 0)
+				continue;
+
+			int actors = 0, sameClass = 0, samePlace = 0, placeFields = 0;
+			UActor* actor = nullptr;
+			for (std::string& line : lines)
+			{
+				if (!line.empty() && line.back() == '\r')
+					line.pop_back();
+				size_t tab = line.find('\t');
+				std::string key = line.substr(0, tab);
+				std::string value = tab != std::string::npos ? line.substr(tab + 1) : std::string();
+				if (key == "Actor")
+				{
+					actors++;
+					size_t classTab = value.find('\t');
+					actor = FindActor(level, NameString(value.substr(0, classTab)));
+					if (actor && classTab != std::string::npos && actor->Class->Name == NameString(value.substr(classTab + 1)))
+						sameClass++;
+					else
+						actor = nullptr;
+					placeFields = 0;
+				}
+				else if (key == "End")
+				{
+					actor = nullptr;
+				}
+				else if (actor && key.size() == 10 && key.rfind("Location.", 0) == 0)
+				{
+					const vec3& location = actor->Location();
+					float coord = key[9] == 'X' ? location.x : key[9] == 'Y' ? location.y : location.z;
+					uint32_t bits = (uint32_t)std::strtoul(value.c_str(), nullptr, 10);
+					float saved;
+					memcpy(&saved, &bits, 4);
+					if (std::abs(saved - coord) <= 2.0f && ++placeFields == 3)
+						samePlace++;
+				}
+			}
+			std::string name = entry.path().filename().string();
+			if (actors < 3 || sameClass * 4 < actors * 3 || samePlace * 2 < actors)
+			{
+				LogMessage(name + " is not from " + mapName + ": " + std::to_string(actors) + " actors, " + std::to_string(sameClass) + " here, " +
+					std::to_string(samePlace) + " in place");
+				continue;
+			}
+
+			fs::path target = GetFileName(mapName);
+			if (!fs::exists(target, ec) || fs::last_write_time(entry.path(), ec) > fs::last_write_time(target, ec))
+			{
+				std::string text;
+				for (const std::string& line : lines)
+					text += (line.rfind("Map\t", 0) == 0 ? "Map\t" + mapName : line) + "\n";
+				File::write_all_text(target.string(), text);
+				LogMessage("Adopted " + name + " as the persistent actors of " + mapName);
+			}
+			else
+			{
+				LogMessage("Removed " + name + ", an older copy of the persistent actors of " + mapName);
+			}
+			fs::remove(entry.path(), ec);
+			return;
+		}
+	}
+
 	void WriteValue(std::string& out, ULevel* level, const std::string& path, UProperty* prop, const void* data)
 	{
 		std::string value;
@@ -296,6 +388,9 @@ void HP2PersistentActors::Save(ULevel* level, const std::string& mapName)
 
 void HP2PersistentActors::Load(ULevel* level, const std::string& mapName)
 {
+	if (level)
+		AdoptStrayFile(level, mapName);
+
 	fs::path filename = GetFileName(mapName);
 	if (!level || !fs::exists(filename))
 		return;

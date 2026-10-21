@@ -20,6 +20,7 @@
 #include "Packages/Engine/UCanvas.h"
 #include "Packages/Engine/Actors/UActor.h"
 #include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
+#include "Packages/Engine/Actors/Brush/UMover.h"
 #include "Packages/Engine/Actors/Info/ULevelInfo.h"
 #include "Packages/Engine/Actors/Info/UGameInfo.h"
 #include "Packages/Engine/Actors/Info/UZoneInfo.h"
@@ -779,6 +780,13 @@ std::string Engine::GetSaveMapNameKey(int slotNum) const
 	return key;
 }
 
+std::string Engine::GetLevelMapName() const
+{
+	// After a save is loaded the level's package is the save slot ("Save0"), while LevelInfo->URL names the map it came from
+	std::string map = fs::path(LevelInfo->URL.Map).stem().string();
+	return !map.empty() ? map : LevelPackage->GetPackageName().ToString();
+}
+
 void Engine::RestoreHarryPotter2Music()
 {
 	// Start the songs that were playing when the game was saved (see SaveHarryPotter2GameIfQueued)
@@ -827,6 +835,19 @@ void Engine::RepairHarryPotter2AttachBases()
 		{
 			actor->InitBase();
 			count++;
+
+			// Unbased, it stayed where the map put it while its mover moved on. A mover's map pose is BasePos and BaseRot,
+			// so give it the offset and turn (yaw, as TurnBasedActors carries it) the mover has made since.
+			UMover* mover = UObject::TryCast<UMover>(actor->ActorBase());
+			if (mover && actor->Physics() == PHYS_None)
+			{
+				Rotator turn = mover->Rotation() - mover->BaseRot();
+				vec3 offset = actor->Location() - mover->BasePos();
+				if ((turn.Yaw & 0xffff) != 0)
+					offset = Coords::YawRotation(turn.YawRadians()) * offset;
+				actor->SetLocation(mover->Location() + offset);
+				actor->SetRotation(actor->Rotation() + Rotator(0, turn.Yaw, 0));
+			}
 		}
 	}
 	LogMessage("Repaired " + std::to_string(count) + " AttachTag bases saved the wrong way round");
@@ -903,7 +924,7 @@ void Engine::SaveHarryPotter2GameIfQueued()
 		for (const auto& it : HP2PlayingMusic)
 			music += it.second + "\n";
 		File::write_all_text((packages->GetSaveFolderPath() / "Save0.music.txt").string(), music);
-		LogMessage("Saved game to " + (packages->GetSaveFolderPath() / ("Save0." + packages->GetSaveExtension())).string());
+		LogMessage("Saved game to " + (packages->GetSaveFolderPath() / ("Save0." + packages->GetSaveExtension())).string() + " (map " + GetLevelMapName() + ")");
 	}
 	catch (const std::exception& e)
 	{
@@ -1277,7 +1298,7 @@ void Engine::LoadMap(const UnrealURL& url, const std::map<std::string, std::stri
 		// Note: the events may spawn actors. We can't use iterators here.
 		if (LaunchInfo.IsHarryPotter2())
 		{
-			HP2PersistentActors::Load(Level, LevelPackage->GetPackageName().ToString());
+			HP2PersistentActors::Load(Level, GetLevelMapName());
 			ScreenActorsByGameState(GetHarryPotter2GameState());
 		}
 
@@ -1345,9 +1366,14 @@ void Engine::LoadFromSaveFile(const UnrealURL& url)
 	// LevelInfo->URL is not serialized, so it is
 	// never restored by loading the save package and must be rebuilt
 	std::string realMapName = packages->GetIniValue("user", "SaveGame", GetSaveMapNameKey(slotNum));
+	// Saves made in a level that was itself loaded from a save recorded the slot's package name ("Save0") in the ini.
+	// HP2 levels carry their real map name in LevelEnterText (see LoadMap), which the save keeps.
+	if (LaunchInfo.IsHarryPotter2() && !LevelInfo->LevelEnterText().empty())
+		realMapName = LevelInfo->LevelEnterText();
 	if (realMapName.empty())
 		realMapName = LevelPackage->GetPackageName().ToString();
 	LevelInfo->URL = UnrealURL(realMapName);
+	LogMessage("Loading save " + std::to_string(slotNum) + " of map " + realMapName);
 
 	GetLevelObject();
 
@@ -1446,7 +1472,7 @@ void Engine::SaveGameToSlot(int32_t slotNum, const std::string& saveDescription)
 
 		// The save package is later reloaded by its slot filename ("SaveN"), not by the original
 		// map name, so record the real map name here for LoadFromSaveFile() to recover.
-		packages->SetIniValue("user", "SaveGame", GetSaveMapNameKey(slotNum), Level->package->GetPackageName().ToString());
+		packages->SetIniValue("user", "SaveGame", GetSaveMapNameKey(slotNum), GetLevelMapName());
 	}
 }
 
@@ -1777,7 +1803,7 @@ std::string Engine::ConsoleCommand(UObject* context, const std::string& commandl
 	else if (command == "savepactors" && LaunchInfo.IsHarryPotter2())
 	{
 		if (Level && LevelPackage)
-			HP2PersistentActors::Save(Level, LevelPackage->GetPackageName().ToString());
+			HP2PersistentActors::Save(Level, GetLevelMapName());
 		return {};
 	}
 	else if (command == "loadgame" && args.size() <= 2)

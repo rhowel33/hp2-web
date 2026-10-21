@@ -262,6 +262,7 @@ private:
 	void RepairHarryPotter2SpellBook();
 	void RepairHarryPotter2AttachBases();
 	std::string GetSaveMapNameKey(int slotNum) const;
+	std::string GetLevelMapName() const;
 	void GetLevelInfoObject();
 	void GetLevelObject();
 	void LinkActorsToLevel();
