@@ -8,6 +8,7 @@
 #include "Packages/Core/Properties/UProperty.h"
 #include "Packages/Engine/Actors/UActor.h"
 #include "Packages/Engine/Actors/Info/ULevelInfo.h"
+#include "Packages/Engine/UConsole.h"
 #include "Packages/Engine/Resources/Level/ULevel.h"
 #include "Packages/Engine/Resources/Mesh/UMesh.h"
 #include "Packages/Engine/Resources/Level/UModel.h"
@@ -199,6 +200,19 @@ void PropsCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 				console->WriteOutput("    t=" + std::to_string(hit.Fraction) + " dist=" + std::to_string((int)length(at - from)) + " at (" + std::to_string((int)at.x) + "," + std::to_string((int)at.y) + "," +
 					std::to_string((int)at.z) + ") normal=(" + std::to_string(hit.Normal.x).substr(0, 5) + "," + std::to_string(hit.Normal.y).substr(0, 5) + "," + std::to_string(hit.Normal.z).substr(0, 5) + ") " + what + console->NewLine());
 			}
+		}
+		return;
+	}
+
+	// "props console <property>...": the game's console object (HP2's HPConsole keeps the vendor bar's mouse position)
+	if (words[0] == "console")
+	{
+		UObject* consoleObject = engine->console;
+		for (size_t i = 1; consoleObject && i < words.size(); i++)
+		{
+			NameString name(words[i]);
+			std::string value = consoleObject->HasProperty(name) ? consoleObject->GetPropertyAsString(name) : "(no such property)";
+			console->WriteOutput("    " + words[i] + " = " + value + console->NewLine());
 		}
 		return;
 	}
