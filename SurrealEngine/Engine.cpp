@@ -348,6 +348,7 @@ void Engine::RunFrame()
 			{
 				RestoreHarryPotter2Music();
 				RepairHarryPotter2SpellBook();
+				RepairHarryPotter2AttachBases();
 			}
 		}
 
@@ -798,6 +799,37 @@ void Engine::RestoreHarryPotter2Music()
 			HP2PlayingMusic[handle] = song;
 		LogMessage("Restored music " + song);
 	}
+}
+
+void Engine::RepairHarryPotter2AttachBases()
+{
+	// Saves written while InitBase attached HP2 actors the UE1 way round have the actors whose Tag matched an
+	// AttachTag based on the actor carrying it (the SwingBar mover based on its spellTrigger). HP2 never bases an
+	// actor on one whose AttachTag names it, so undo those links and attach the AttachTag actors as a map load does.
+	std::vector<NameString> repairedTags;
+	for (UActor* actor : Level->Actors)
+	{
+		UActor* base = actor ? actor->ActorBase() : nullptr;
+		if (base && !base->AttachTag().IsNone() && base->AttachTag() == actor->Tag())
+		{
+			actor->SetBase(nullptr, false);
+			if (std::find(repairedTags.begin(), repairedTags.end(), actor->Tag()) == repairedTags.end())
+				repairedTags.push_back(actor->Tag());
+		}
+	}
+	if (repairedTags.empty())
+		return;
+
+	int count = 0;
+	for (UActor* actor : Level->Actors)
+	{
+		if (actor && !actor->ActorBase() && std::find(repairedTags.begin(), repairedTags.end(), actor->AttachTag()) != repairedTags.end())
+		{
+			actor->InitBase();
+			count++;
+		}
+	}
+	LogMessage("Repaired " + std::to_string(count) + " AttachTag bases saved the wrong way round");
 }
 
 void Engine::RepairHarryPotter2SpellBook()

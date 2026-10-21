@@ -18,6 +18,21 @@ void UActor::InitBase()
 		NameString attachTag = AttachTag();
 		if (!attachTag.IsNone())
 		{
+			// HP2's engine attaches the other way round: the actor with the AttachTag is based on the first actor
+			// whose Tag matches (Ch2Skurge's spellTriggers ride the SwingBar mover, floating candles their LoopMovers)
+			if (engine->LaunchInfo.IsHarryPotter2())
+			{
+				for (UActor* levelActor : XLevel()->Actors)
+				{
+					if (levelActor && levelActor->Tag() == attachTag)
+					{
+						SetBase(levelActor, false);
+						break;
+					}
+				}
+				return;
+			}
+
 			for (UActor* levelActor : XLevel()->Actors)
 			{
 				if (levelActor && levelActor->Tag() == attachTag)

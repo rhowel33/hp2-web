@@ -260,6 +260,7 @@ private:
 	void SaveHarryPotter2GameIfQueued();
 	void RestoreHarryPotter2Music();
 	void RepairHarryPotter2SpellBook();
+	void RepairHarryPotter2AttachBases();
 	std::string GetSaveMapNameKey(int slotNum) const;
 	void GetLevelInfoObject();
 	void GetLevelObject();

@@ -417,6 +417,28 @@ void PropsCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 		return;
 	}
 
+	// "props <actor> setbase <other|None>": SetBase, which keeps the bases' lists of based actors in step
+	if (words.size() == 3 && words[1] == "setbase")
+	{
+		UActor* newBase = nullptr;
+		if (words[2] != "None")
+		{
+			for (UActor* actor : engine->Level->Actors)
+			{
+				if (actor && actor->Name == NameString(words[2]))
+					newBase = actor;
+			}
+			if (!newBase)
+			{
+				console->WriteOutput("No actor named " + words[2] + console->NewLine());
+				return;
+			}
+		}
+		found->SetBase(newBase, false);
+		console->WriteOutput("    Base = " + found->GetPropertyAsString("Base") + console->NewLine());
+		return;
+	}
+
 	// "props <actor> call <function>": call a script function or event on the actor, with zero/None for every parameter
 	if (words.size() == 3 && words[1] == "call")
 	{
