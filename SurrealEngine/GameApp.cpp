@@ -15,6 +15,7 @@
 #ifdef __EMSCRIPTEN__
 #include "Package/PackageManager.h"
 #include "Packages/Engine/UViewport.h"
+#include "Packages/Engine/UConsole.h"
 #include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
 #include "Packages/Engine/Resources/Level/ULevel.h"
 #include "Packages/Engine/Subsystems/USurrealAudioDevice.h"
@@ -108,7 +109,8 @@ extern "C" EMSCRIPTEN_KEEPALIVE void SurrealSetActorPosition(const char* name, f
 }
 
 // Location and state of an actor in the current level, plus any properties named after it ("SpellCursor0/aCurrentTarget/bHitSomething").
-// "@player" is the player, whatever its name in this level. For testing from the browser
+// "@player" is the player, whatever its name in this level. "@console" is the player's console, which has only properties.
+// For testing from the browser
 extern "C" EMSCRIPTEN_KEEPALIVE const char* SurrealDescribeActor(const char* nameAndProperties)
 {
 	static std::string result;
@@ -122,40 +124,57 @@ extern "C" EMSCRIPTEN_KEEPALIVE const char* SurrealDescribeActor(const char* nam
 		end = std::min(text.find('/', start), text.size());
 		parts.push_back(text.substr(start, end - start));
 	}
-	NameString actorName = parts[0] == "@player" && engine->viewport && engine->viewport->Actor() ? engine->viewport->Actor()->Name : NameString(parts[0]);
-	for (UActor* actor : engine->Level->Actors)
+	UObject* object = nullptr;
+	UActor* actor = nullptr;
+	if (parts[0] == "@console")
 	{
-		if (actor && actor->Name == actorName)
+		object = engine->console;
+	}
+	else
+	{
+		NameString actorName = parts[0] == "@player" && engine->viewport && engine->viewport->Actor() ? engine->viewport->Actor()->Name : NameString(parts[0]);
+		for (UActor* levelActor : engine->Level->Actors)
+		{
+			if (levelActor && levelActor->Name == actorName)
+			{
+				actor = levelActor;
+				break;
+			}
+		}
+		object = actor;
+	}
+	if (object)
+	{
+		if (actor)
 		{
 			vec3 location = actor->Location();
 			result = std::to_string((int)location.x) + "," + std::to_string((int)location.y) + "," + std::to_string((int)location.z) + " yaw=" + std::to_string(actor->Rotation().Yaw) + " state=" + actor->GetStateName().ToString();
 			if (UPawn* pawn = UObject::TryCast<UPawn>(actor))
 				result += " view=" + std::to_string(pawn->ViewRotation().Yaw) + "," + std::to_string(pawn->ViewRotation().Pitch);
-			for (size_t i = 1; i < parts.size(); i++)
+		}
+		for (size_t i = 1; i < parts.size(); i++)
+		{
+			try
 			{
-				try
+				// "SpellBook[13]" reads one element of a static array
+				size_t bracket = parts[i].find('[');
+				if (bracket != std::string::npos)
 				{
-					// "SpellBook[13]" reads one element of a static array
-					size_t bracket = parts[i].find('[');
-					if (bracket != std::string::npos)
-					{
-						UProperty* prop = actor->GetMemberProperty(parts[i].substr(0, bracket));
-						size_t index = std::stoul(parts[i].substr(bracket + 1));
-						if (index >= (size_t)prop->ArrayDimension)
-							throw std::out_of_range("index");
-						result += " " + parts[i] + "=" + prop->PrintValue(prop->GetElement(actor->PropertyData.Ptr(prop), index));
-					}
-					else
-					{
-						result += " " + parts[i] + "=" + actor->GetPropertyAsString(parts[i]);
-					}
+					UProperty* prop = object->GetMemberProperty(parts[i].substr(0, bracket));
+					size_t index = std::stoul(parts[i].substr(bracket + 1));
+					if (index >= (size_t)prop->ArrayDimension)
+						throw std::out_of_range("index");
+					result += " " + parts[i] + "=" + prop->PrintValue(prop->GetElement(object->PropertyData.Ptr(prop), index));
 				}
-				catch (const std::exception&)
+				else
 				{
-					result += " " + parts[i] + "=?";
+					result += " " + parts[i] + "=" + object->GetPropertyAsString(parts[i]);
 				}
 			}
-			break;
+			catch (const std::exception&)
+			{
+				result += " " + parts[i] + "=?";
+			}
 		}
 	}
 	return result.c_str();
