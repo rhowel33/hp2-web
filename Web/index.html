@@ -142,8 +142,21 @@
 	}
 	setInterval(() => writeRepeatCounts(performance.now() - repeatInterval), repeatInterval);
 
+	// Shows the start screen with the error that stopped the engine, and puts what led up to it in the log panel
+	function showCrash(text) {
+		if (logPanel.hidden) {
+			for (const line of logHistoryLines())
+				appendLogPanelLine(line.text, line.isError);
+		}
+		crashText = text;
+		overlay.hidden = false;
+		captureHint.hidden = true;
+		copyLogButton.hidden = false;
+		setStatus(crashText, true);
+	}
+
 	function log(text, isError) {
-		const isCrash = isError && text.startsWith('Execution could not continue');
+		const isCrash = isError && crashText === null && text.startsWith('Execution could not continue');
 		if (isCrash)
 			writeRepeatCounts(Infinity);
 		if (!isError) {
@@ -159,19 +172,59 @@
 		}
 		writeLogLine(text, isError);
 		if (isCrash) {
-			if (logPanel.hidden) {
-				for (const line of logHistoryLines())
-					appendLogPanelLine(line.text, line.isError);
-			}
-			crashText = text;
-			overlay.hidden = false;
-			captureHint.hidden = true;
-			copyLogButton.hidden = false;
-			setStatus(crashText, true);
+			showCrash(text);
 		} else if (isError && crashText !== null && crashText.split('\n').length < 20) {
 			crashText += '\n' + text;
 			setStatus(crashText, true);
 		}
+	}
+
+	// Errors the engine's C++ code can't catch, such as running out of stack, stop the main loop without printing anything
+	let gameStarted = false;
+
+	function engineFailed(lines) {
+		if (crashText === null)
+			lines[0] = 'Execution could not continue: ' + lines[0];
+		for (const line of lines)
+			log(line, true);
+	}
+
+	function errorLines(error, fallbackMessage) {
+		const stack = (error?.stack || '').split('\n').map((line) => line.trim()).filter((line) => line.startsWith('at '));
+		return [`${error?.name || 'Error'}: ${error?.message || fallbackMessage}`, ...stack.slice(0, 15)];
+	}
+
+	function isEngineError(error, fileName) {
+		return error instanceof WebAssembly.RuntimeError || /SurrealEngine|wasm/.test((error?.stack || '') + ' ' + (fileName || ''));
+	}
+
+	window.addEventListener('error', (event) => {
+		if (gameStarted && isEngineError(event.error, event.filename))
+			engineFailed(errorLines(event.error, event.message));
+	});
+	window.addEventListener('unhandledrejection', (event) => {
+		if (gameStarted && isEngineError(event.reason, ''))
+			engineFailed(errorLines(event.reason, String(event.reason)));
+	});
+
+	// A main loop that stops without any error at all still gets the error screen, once no frame has run for a while.
+	// Hidden pages get no frames, so the time only counts while the page is shown
+	const frameTimeout = 10000;
+	let framesWatched = false;
+	let lastFrameTime = 0;
+	document.addEventListener('visibilitychange', () => { lastFrameTime = performance.now(); });
+	setInterval(() => {
+		if (framesWatched && crashText === null && document.visibilityState === 'visible' && performance.now() - lastFrameTime > frameTimeout)
+			engineFailed([`The game stopped responding: no frame for ${frameTimeout / 1000} seconds`]);
+	}, 1000);
+
+	function watchFrames() {
+		// MainLoop is Emscripten's main loop runner, a global in SurrealEngine.js
+		if (typeof MainLoop === 'undefined' || !Array.isArray(MainLoop.postMainLoop))
+			return;
+		MainLoop.postMainLoop.push(() => { lastFrameTime = performance.now(); });
+		lastFrameTime = performance.now();
+		framesWatched = true;
 	}
 
 	// F8 shows what Harry's spell casting is doing, so it can be pasted into a report when spells stop casting
@@ -274,6 +327,7 @@
 		canvas: document.getElementById('canvas'),
 		print: (text) => log(text, false),
 		printErr: (text) => log(text, true),
+		onAbort: (what) => engineFailed([`Aborted: ${what}`]),
 		onMouseCaptureNeeded: (needed) => { captureHint.hidden = !needed; },
 		onRuntimeInitialized: async () => {
 			if (params.has('dev')) {
@@ -305,7 +359,10 @@
 			startSavingChanges();
 		// Development only: index.html?dev&args=--url=MapName passes extra engine arguments
 		const extraArgs = params.has('dev') && params.get('args') ? params.get('args').split(' ') : [];
+		gameStarted = true;
 		Module.callMain(['--play', '--logstdout', ...extraArgs, '/game']);
+		// Starting up can take a while before the first frame, so the watch starts after it
+		watchFrames();
 	}
 
 	// Copy files the game writes (saves, ini files) back to the store
