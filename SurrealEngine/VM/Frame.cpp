@@ -312,6 +312,17 @@ ExpressionValue Frame::Call(UFunction* func, UObject* instance, const ArrayView<
 	}
 	else
 	{
+		// Like UE1, stop runaway recursion with a script error at 250 nested calls, long before the native (or browser) stack
+		// runs out and takes the process down with it
+		static int scriptCallDepth = 0;
+		if (scriptCallDepth >= 250)
+			ThrowException("Infinite script recursion (250 calls) detected");
+		struct CallDepthGuard
+		{
+			CallDepthGuard() { scriptCallDepth++; }
+			~CallDepthGuard() { scriptCallDepth--; }
+		} depthGuard;
+
 		Frame frame(instance, func, 0, false);
 
 		// Store args in function frame local variables

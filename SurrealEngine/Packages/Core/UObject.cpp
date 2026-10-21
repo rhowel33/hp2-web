@@ -524,8 +524,19 @@ void UObject::GotoState(NameString stateName, const NameString& labelName)
 
 	UState* oldState = StateFrame->GetState();
 
-	if (oldState && oldState != newState)
+	// Like UE1, EndState isn't sent again while it runs (RF_InEndState), and a GotoState made by EndState or BeginState
+	// preempts this one (RF_StateChanged). Without that an EndState that changes state recursed until the stack ran out:
+	// HP2's cHarryAnimChannel.stateDrinkWiggenwell.EndState drops the bottle, which sends the channel to stateIdle.
+	auto clearFlags = [this](ObjectFlags flags) { Flags = (ObjectFlags)((uint32_t)Flags & ~(uint32_t)flags); };
+	if (oldState && oldState != newState && !AnyFlags(Flags, ObjectFlags::InEndState))
+	{
+		clearFlags(ObjectFlags::StateChanged);
+		Flags |= ObjectFlags::InEndState;
 		CallEvent(this, EventName::EndState);
+		clearFlags(ObjectFlags::InEndState);
+		if (AnyFlags(Flags, ObjectFlags::StateChanged))
+			return;
+	}
 
 	if (oldState != newState)
 		StateFrame->SetState(newState);
@@ -543,7 +554,13 @@ void UObject::GotoState(NameString stateName, const NameString& labelName)
 	}
 
 	if (newState && oldState != newState)
+	{
+		clearFlags(ObjectFlags::StateChanged);
 		CallEvent(this, EventName::BeginState);
+		if (AnyFlags(Flags, ObjectFlags::StateChanged))
+			return;
+		Flags |= ObjectFlags::StateChanged;
+	}
 }
 
 GCAllocation* UObject::Mark(GCAllocation* marklist)
