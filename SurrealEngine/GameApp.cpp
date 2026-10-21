@@ -108,7 +108,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void SurrealSetActorPosition(const char* name, f
 }
 
 // Location and state of an actor in the current level, plus any properties named after it ("SpellCursor0/aCurrentTarget/bHitSomething").
-// For testing from the browser
+// "@player" is the player, whatever its name in this level. For testing from the browser
 extern "C" EMSCRIPTEN_KEEPALIVE const char* SurrealDescribeActor(const char* nameAndProperties)
 {
 	static std::string result;
@@ -122,7 +122,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE const char* SurrealDescribeActor(const char* nam
 		end = std::min(text.find('/', start), text.size());
 		parts.push_back(text.substr(start, end - start));
 	}
-	NameString actorName = parts[0];
+	NameString actorName = parts[0] == "@player" && engine->viewport && engine->viewport->Actor() ? engine->viewport->Actor()->Name : NameString(parts[0]);
 	for (UActor* actor : engine->Level->Actors)
 	{
 		if (actor && actor->Name == actorName)
