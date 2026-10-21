@@ -204,6 +204,28 @@ void PropsCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 		return;
 	}
 
+	// "props ray <x> <y> <z> <dx> <dy> <dz>": the first level surface a ray from that point along that offset hits
+	if (words.size() == 7 && words[0] == "ray")
+	{
+		vec3 start((float)std::atof(words[1].c_str()), (float)std::atof(words[2].c_str()), (float)std::atof(words[3].c_str()));
+		vec3 end = start + vec3((float)std::atof(words[4].c_str()), (float)std::atof(words[5].c_str()), (float)std::atof(words[6].c_str()));
+		TraceFlags traceFlags;
+		traceFlags.world = true;
+		CollisionHit hit = engine->Level->Collision.TraceFirstHit(start, end, nullptr, vec3(0.0f), traceFlags);
+		if (!hit.Node)
+		{
+			console->WriteOutput("    nothing" + console->NewLine());
+			return;
+		}
+		vec3 at = start + (end - start) * hit.Fraction;
+		hit.Actor = nullptr;
+		const BspSurface* surf = engine->LevelInfo->GetHitSurface(hit, at, 1.0f);
+		console->WriteOutput("    hit at (" + std::to_string((int)at.x) + "," + std::to_string((int)at.y) + "," + std::to_string((int)at.z) + ") normal (" +
+			std::to_string(hit.Normal.x).substr(0, 5) + "," + std::to_string(hit.Normal.y).substr(0, 5) + "," + std::to_string(hit.Normal.z).substr(0, 5) + ") " +
+			(surf ? (surf->Material ? surf->Material->Name.ToString() : std::string("None")) + " flags " + std::to_string(surf->PolyFlags) : std::string("no surface")) + console->NewLine());
+		return;
+	}
+
 	// "props console <property>...": the game's console object (HP2's HPConsole keeps the vendor bar's mouse position)
 	if (words[0] == "console")
 	{
@@ -316,7 +338,45 @@ void PropsCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 				bounds = " bounds (" + std::to_string((int)(c.x - e.x)) + "," + std::to_string((int)(c.y - e.y)) + "," + std::to_string((int)(c.z - e.z)) + ")-(" +
 					std::to_string((int)(c.x + e.x)) + "," + std::to_string((int)(c.y + e.y)) + "," + std::to_string((int)(c.z + e.z)) + ")";
 			}
-			return text + (hit.Actor ? hit.Actor->Name.ToString() + " (" + hit.Actor->Class->Name.ToString() + ")" + (found->IsBlockedByHP2(hit.Actor) ? " blocks" : " passes") + bounds : std::string("level"));
+			std::string level = "level";
+			UModel* model = found->XLevel()->Model;
+			if (!hit.Actor && hit.Node && !model->Nodes.empty() && hit.Node >= &model->Nodes.front() && hit.Node <= &model->Nodes.back())
+			{
+				// The node the trace reports, its plane and surface
+				const BspNode& node = *hit.Node;
+				char planeText[160];
+				std::snprintf(planeText, sizeof(planeText), " node %d plane (%.2f,%.2f,%.2f,%.1f)", (int)(hit.Node - &model->Nodes.front()), node.PlaneX, node.PlaneY, node.PlaneZ, node.PlaneW);
+				level += planeText;
+				if (node.Surf >= 0 && node.Surf < (int)model->Surfaces.size())
+				{
+					const BspSurface& surf = model->Surfaces[node.Surf];
+					level += " surf " + std::to_string(node.Surf) + " flags " + std::to_string(surf.PolyFlags);
+				}
+				if (node.CollisionBound >= 0 && node.CollisionBound < (int)model->LeafHulls.size())
+				{
+					// The leaf's collision hull: its planes, then its bounding box
+					const int32_t* hull = &model->LeafHulls[node.CollisionBound];
+					int count = 0;
+					while (hull[count] >= 0)
+						count++;
+					const vec3* hullBox = (const vec3*)&hull[count + 1];
+					level += " hull " + std::to_string(count) + " planes box (" + std::to_string((int)hullBox[0].x) + "," + std::to_string((int)hullBox[0].y) + "," + std::to_string((int)hullBox[0].z) + ")-(" +
+						std::to_string((int)hullBox[1].x) + "," + std::to_string((int)hullBox[1].y) + "," + std::to_string((int)hullBox[1].z) + ")";
+				}
+				if (node.NumVertices > 0)
+				{
+					vec3 pmin(1e9f), pmax(-1e9f);
+					for (int i = 0; i < node.NumVertices; i++)
+					{
+						vec3 p = model->Points[model->Vertices[node.VertPool + i].Vertex];
+						pmin = vec3(std::min(pmin.x, p.x), std::min(pmin.y, p.y), std::min(pmin.z, p.z));
+						pmax = vec3(std::max(pmax.x, p.x), std::max(pmax.y, p.y), std::max(pmax.z, p.z));
+					}
+					level += " poly (" + std::to_string((int)pmin.x) + "," + std::to_string((int)pmin.y) + "," + std::to_string((int)pmin.z) + ")-(" +
+						std::to_string((int)pmax.x) + "," + std::to_string((int)pmax.y) + "," + std::to_string((int)pmax.z) + ")";
+				}
+			}
+			return text + (hit.Actor ? hit.Actor->Name.ToString() + " (" + hit.Actor->Class->Name.ToString() + ")" + (found->IsBlockedByHP2(hit.Actor) ? " blocks" : " passes") + bounds : level);
 		};
 		console->WriteOutput("    box centre " + std::to_string((int)center.x) + "," + std::to_string((int)center.y) + "," + std::to_string((int)center.z) + " extent " +
 			std::to_string(extent.x) + "," + std::to_string(extent.y) + "," + std::to_string(extent.z) + console->NewLine());
