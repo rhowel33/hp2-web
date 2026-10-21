@@ -130,6 +130,16 @@ UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std
 	return actor;
 }
 
+float UActor::WorldLightRadius()
+{
+	float radius = ((int)LightRadius() + 1) * 25.0f;
+	// HP2's AActor::WorldLightRadius also scales by DrawScale (at least 1). Quidditch's sky lights (DrawScale 5) reach the
+	// stadium towers only that way.
+	if (engine->LaunchInfo.IsHarryPotter2())
+		radius *= std::max(DrawScale(), 1.0f);
+	return radius;
+}
+
 bool UActor::Destroy()
 {
 	//engine->LogMessage("UActor.Destroy(" + Class->FriendlyName.ToString() + ")");
