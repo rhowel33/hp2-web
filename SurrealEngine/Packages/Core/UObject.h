@@ -87,14 +87,14 @@ struct PropertyHeader
 
 struct BoundingBox
 {
-	vec3* Min;
-	vec3* Max;
+	vec3 Min;
+	vec3 Max;
 	uint8_t IsValid;
 };
 
 struct BoundingVolume : BoundingBox
 {
-	vec4* Sphere; // Plane is a vec4
+	vec4 Sphere; // Plane is a vec4
 };
 
 class Color

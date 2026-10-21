@@ -13,6 +13,7 @@
 #include "Packages/Engine/Resources/Level/ULevel.h"
 #include "Packages/Engine/Resources/Level/UModel.h"
 #include "Packages/Engine/Resources/Level/UPolys.h"
+#include "Packages/Engine/Resources/Mesh/USkeletalMesh.h"
 
 void UActor::TickPhysics(float elapsed)
 {
@@ -323,8 +324,33 @@ bool UActor::IsOverlapping(UActor* other)
 
 BoundingBox UActor::GetWorldCollisionBox(bool bVisual)
 {
-	LogUnimplemented("Actor.GetWorldCollisionBox");
-	return {};
+	// HP2's AActor::execGetWorldCollisionBox: with bVisual the world box of the mesh (its stored BoundingBox placed
+	// the way the mesh is drawn) or of the brush, otherwise of the collision primitive. HDiffindo spreads its cut
+	// effect over this box and LumosSparkles runs sparkles along its edges.
+	BoundingBox result = {};
+	result.IsValid = 1;
+	if (bVisual && Mesh())
+	{
+		BBox box = Mesh()->MeshBoundingBox.transform(USkeletalMesh::GetMeshToWorld(this, Mesh()));
+		result.Min = box.min;
+		result.Max = box.max;
+		return result;
+	}
+	if (bVisual && GetBrushWorldBounds(result.Min, result.Max))
+		return result;
+
+	vec3 center = Location();
+	vec3 extent(CollisionRadius(), CollisionRadius(), CollisionHeight());
+	CollisionShape shape;
+	if (CollisionShape::Get(this, shape))
+	{
+		center = vec3(shape.Center);
+		for (int i = 0; i < 3; i++)
+			extent[i] = (float)(std::abs(shape.Axes[0][i]) * shape.Extents.x + std::abs(shape.Axes[1][i]) * shape.Extents.y + std::abs(shape.Axes[2][i]) * shape.Extents.z);
+	}
+	result.Min = center - extent;
+	result.Max = center + extent;
+	return result;
 }
 
 UObject* UActor::Trace(vec3& hitLocation, vec3& hitNormal, const vec3& traceEnd, const vec3& traceStart, bool bTraceActors, const vec3& extent)
