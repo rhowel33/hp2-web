@@ -400,7 +400,8 @@ public:
 	void TickProjectile(float elapsed);
 	void TickRolling(float elapsed);
 	void TickInterpolating(float elapsed);
-	void TickInterpolatingHP2(float elapsed);
+	void TickInterpolatingHP2(float elapsed, UActor* manager);
+	void TickInterpolationManagerHP2(float elapsed);
 	void TickMovingBrush(float elapsed);
 	void TickSpider(float elapsed);
 	void TickTrailer(float elapsed);

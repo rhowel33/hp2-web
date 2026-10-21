@@ -17,6 +17,9 @@
 
 void UActor::TickPhysics(float elapsed)
 {
+	if (engine->LaunchInfo.IsHarryPotter2())
+		TickInterpolationManagerHP2(elapsed);
+
 	for (float timeLeft = elapsed; timeLeft > 0.0f && !bDeleteMe(); timeLeft -= 0.02f)
 	{
 		float physTimeElapsed = std::min(timeLeft, 0.02f);

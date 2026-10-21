@@ -15,11 +15,9 @@
 
 void UActor::TickInterpolating(float elapsed)
 {
+	// HP2's actors are moved by their InterpolationManager (TickInterpolationManagerHP2), not by their own physics
 	if (engine->LaunchInfo.IsHarryPotter2())
-	{
-		TickInterpolatingHP2(elapsed);
 		return;
-	}
 
 	OldLocation() = Location();
 
@@ -139,6 +137,20 @@ void UActor::TickInterpolating(float elapsed)
 // of one class hierarchy, so the offset found on the first object holds for all of them.
 #define HP2_PROPERTY(type, obj, name) ([](UObject* o) -> type* { static PropertyDataOffset offset = o->GetPropertyDataOffset(name); return offset.DataOffset != ~(size_t)0 ? static_cast<type*>(o->PropertyData.Ptr(offset.DataOffset)) : nullptr; }(obj))
 
+// InterpolationManager declares its own PhysAlpha and PhysRate next to Actor's, and those are the ones its Init and
+// the native code use. A class lists its base class's properties first, so the last match is the most derived one.
+static PropertyDataOffset FindMostDerivedProperty(UObject* obj, const NameString& name)
+{
+	const auto& props = obj->PropertyData.Class->Properties;
+	for (size_t i = props.size(); i-- > 0;)
+	{
+		if (props[i]->Name == name)
+			return props[i]->DataOffset;
+	}
+	return PropertyDataOffset();
+}
+#define HP2_OWN_PROPERTY(type, obj, name) ([](UObject* o) -> type* { static PropertyDataOffset offset = FindMostDerivedProperty(o, name); return offset.DataOffset != ~(size_t)0 ? static_cast<type*>(o->PropertyData.Ptr(offset.DataOffset)) : nullptr; }(obj))
+
 static vec3 Bezier(const vec3& p0, const vec3& p1, const vec3& p2, const vec3& p3, float t)
 {
 	float u = 1.0f - t;
@@ -151,26 +163,29 @@ static vec3 BezierTangent(const vec3& p0, const vec3& p1, const vec3& p2, const 
 	return (p1 - p0) * (3.0f * u * u) + (p2 - p1) * (6.0f * u * t) + (p3 - p2) * (3.0f * t * t);
 }
 
+// HP2's AInterpolationManager::performPhysics: the manager moves its owner while the owner is bInterpolating and the
+// manager's PhysRate isn't 0, whatever physics the owner has. FollowSplinePath puts the pawn in PHYS_Interpolating,
+// but QuidditchPawn.FlyOnPath (the snitch, quaffle and bludgers) leaves it in PHYS_None.
+void UActor::TickInterpolationManagerHP2(float elapsed)
+{
+	if (elapsed <= 0.0f || !IsA("InterpolationManager"))
+		return;
+
+	UActor* owner = Owner();
+	float* physRate = HP2_OWN_PROPERTY(float, this, "PhysRate");
+	if (!owner || owner->bDeleteMe() || !owner->bInterpolating() || !physRate || *physRate == 0.0f)
+		return;
+	owner->TickInterpolatingHP2(elapsed, this);
+}
+
 // HP2 replaced UT's interpolation physics. The actor being moved owns an InterpolationManager (a SplineManager for
 // Pawn.FollowSplinePath) holding the current segment (Last -> Dest) and PhysAlpha. The engine moves the actor along
 // the bezier Last, Last + Last.StartControlPoint, Dest + Dest.EndControlPoint, Dest at IPSpeed (or Dest.DesiredSpeed),
 // with Dest.PathDist being the segment's length. Arriving calls Dest.InterpolateEnd(manager, true), which picks the
 // next segment, starts a pause or ends the path. bInterpolating_IgnoreRot keeps the actor's rotation; otherwise it
 // faces along the path.
-void UActor::TickInterpolatingHP2(float elapsed)
+void UActor::TickInterpolatingHP2(float elapsed, UActor* manager)
 {
-	UActor* manager = nullptr;
-	for (auto it = ChildActors.rbegin(); it != ChildActors.rend(); ++it)
-	{
-		if (*it && !(*it)->bDeleteMe() && (*it)->IsA("InterpolationManager"))
-		{
-			manager = *it;
-			break;
-		}
-	}
-	if (!manager || elapsed <= 0.0f)
-		return;
-
 	vec3 startLocation = Location();
 	float totalElapsed = elapsed;
 	bool isSplineManager = manager->IsA("SplineManager");
@@ -180,8 +195,8 @@ void UActor::TickInterpolatingHP2(float elapsed)
 		UObject** destPtr = HP2_PROPERTY(UObject*, manager, "Dest");
 		UActor* dest = destPtr ? UObject::TryCast<UActor>(*destPtr) : nullptr;
 		float* pause = HP2_PROPERTY(float, manager, "RemainingPause");
-		float* alpha = HP2_PROPERTY(float, manager, "PhysAlpha");
-		float* physRate = HP2_PROPERTY(float, manager, "PhysRate");
+		float* alpha = HP2_OWN_PROPERTY(float, manager, "PhysAlpha");
+		float* physRate = HP2_OWN_PROPERTY(float, manager, "PhysRate");
 		if (!dest || !pause || !alpha || !physRate)
 			break;
 
@@ -265,3 +280,4 @@ void UActor::TickInterpolatingHP2(float elapsed)
 }
 
 #undef HP2_PROPERTY
+#undef HP2_OWN_PROPERTY
