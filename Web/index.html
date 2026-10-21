@@ -190,8 +190,10 @@
 	}
 
 	function errorLines(error, fallbackMessage) {
-		const stack = (error?.stack || '').split('\n').map((line) => line.trim()).filter((line) => line.startsWith('at '));
-		return [`${error?.name || 'Error'}: ${error?.message || fallbackMessage}`, ...stack.slice(0, 15)];
+		const message = `${error?.name || 'Error'}: ${error?.message || fallbackMessage}`;
+		// Chrome's stack repeats the message and then has "at function (location)" lines, Safari's has "function@location" lines
+		const stack = (error?.stack || '').split('\n').map((line) => line.trim()).filter((line) => line && line !== message);
+		return [message, ...stack.slice(0, 15)];
 	}
 
 	function isEngineError(error, fileName) {
