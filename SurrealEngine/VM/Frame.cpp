@@ -575,6 +575,7 @@ ExpressionEvalResult Frame::Run()
 	}
 
 	const int maxInstructions = 500'000;
+	const int runawayInstructions = 10'000'000;
 	int instructionsRetired = 0;
 	while (true)
 	{
@@ -587,10 +588,16 @@ ExpressionEvalResult Frame::Run()
 
 		StepExpression = Func->Code->Statements[curStatementIndex];
 
-		if (instructionsRetired >= maxInstructions)
+		if (instructionsRetired == maxInstructions)
 		{
 			LogMessage("Too many VM instructions executed in a single tick");
-			Break();
+			if (RunDebugger)
+				Break();
+		}
+		else if (instructionsRetired >= runawayInstructions)
+		{
+			// UE1 ends a script loop that never exits with "Runaway loop detected" instead of hanging the game
+			ThrowException("Runaway loop detected (over 10000000 statements in one call)");
 		}
 		else if ((RunState == FrameRunState::StepOver || RunState == FrameRunState::StepInto) && StepFrame == this)
 		{
