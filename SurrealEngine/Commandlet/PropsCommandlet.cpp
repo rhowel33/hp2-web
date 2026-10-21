@@ -252,12 +252,14 @@ void PropsCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 		return;
 	}
 
-	// "props <actor> tracetex": what Actor.TraceTexture finds 128 units below the actor, the trace harry's footstep and
-	// landing sounds use
-	if (words.size() == 2 && words[1] == "tracetex")
+	// "props <actor> tracetex [dx dy dz]": what Actor.TraceTexture finds 128 units below the actor (the trace harry's
+	// footstep and landing sounds use), or along the given offset
+	if ((words.size() == 2 || words.size() == 5) && words[1] == "tracetex")
 	{
 		vec3 start = found->Location();
 		vec3 end = start - vec3(0.0f, 0.0f, 128.0f);
+		if (words.size() == 5)
+			end = start + vec3((float)std::atof(words[2].c_str()), (float)std::atof(words[3].c_str()), (float)std::atof(words[4].c_str()));
 		TraceFlags traceFlags;
 		traceFlags.world = true;
 		CollisionHit hit = found->XLevel()->Collision.TraceFirstHit(start, end, found, vec3(0.0f), traceFlags);
