@@ -989,44 +989,46 @@ std::string Engine::GetHarryPotter2GameState()
 	return {};
 }
 
-void Engine::ScreenActorsByGameState(const std::string& gameState)
+bool Engine::ScreenActorsByGameState(const std::string& gameState)
 {
 	// HP2's native ULevelBase::ScreenActorsByGameState set Actor.bInCurrentGameState: an actor whose Group lists game
 	// states (GSTATEnnn tokens, e.g. "None,GSTATE000") only exists in those, and ExcludeGameStates removes it from the
 	// states it lists. This is how a level's cutscenes and characters are picked for the current point in the story.
+	// With no state (PlayerPawn's CurrentGameState is "None", as on a hub loaded by URL; New Game gets gstate000 from
+	// PrivetDr's placed harry) it leaves every actor as the map saved it and doesn't send OnResolveGameState.
+	// Returns whether it screened.
 	auto upper = [](std::string text) { for (char& c : text) c = (char)std::toupper((unsigned char)c); return text; };
 	std::string current = upper(gameState);
-	bool screen = !current.empty() && current != "NONE";
+	if (current.empty() || current == "NONE")
+		return false;
 
 	for (UActor* actor : Level->Actors)
 	{
 		if (!actor || !actor->HasProperty("bInCurrentGameState"))
 			continue;
 
-		bool inState = true;
-		if (screen)
+		std::string group = upper(static_cast<NameString*>(actor->GetProperty("Group"))->ToString());
+		bool listsStates = false, listed = false;
+		size_t start = 0;
+		while (start <= group.size())
 		{
-			std::string group = upper(static_cast<NameString*>(actor->GetProperty("Group"))->ToString());
-			bool listsStates = false, listed = false;
-			size_t start = 0;
-			while (start <= group.size())
+			size_t end = std::min(group.find(',', start), group.size());
+			std::string token = group.substr(start, end - start);
+			if (token.rfind("GSTATE", 0) == 0)
 			{
-				size_t end = std::min(group.find(',', start), group.size());
-				std::string token = group.substr(start, end - start);
-				if (token.rfind("GSTATE", 0) == 0)
-				{
-					listsStates = true;
-					listed = listed || token == current;
-				}
-				start = end + 1;
+				listsStates = true;
+				listed = listed || token == current;
 			}
-			inState = !listsStates || listed;
-
-			if (upper(*static_cast<std::string*>(actor->GetProperty("ExcludeGameStates"))).find(current) != std::string::npos)
-				inState = false;
+			start = end + 1;
 		}
-		actor->SetPropertyFromString("bInCurrentGameState", inState ? "True" : "False");
+
+		// An actor that lists no states keeps its saved flag unless ExcludeGameStates names the current one
+		if (upper(*static_cast<std::string*>(actor->GetProperty("ExcludeGameStates"))).find(current) != std::string::npos)
+			actor->SetPropertyFromString("bInCurrentGameState", "False");
+		else if (listsStates)
+			actor->SetPropertyFromString("bInCurrentGameState", listed ? "True" : "False");
 	}
+	return true;
 }
 
 void Engine::HarryPotter2LevelLoadDone()
@@ -1535,11 +1537,13 @@ void Engine::LoginPlayer()
 	if (LaunchInfo.IsHarryPotter2())
 	{
 		// HP2's game state travels with the player (PlayerPawn.CurrentGameState), so screen again now that it has arrived
-		ScreenActorsByGameState(GetHarryPotter2GameState());
-		for (UActor* actor : Level->Actors)
+		if (ScreenActorsByGameState(GetHarryPotter2GameState()))
 		{
-			if (actor)
-				CallEvent(actor, "OnResolveGameState");
+			for (UActor* actor : Level->Actors)
+			{
+				if (actor)
+					CallEvent(actor, "OnResolveGameState");
+			}
 		}
 	}
 

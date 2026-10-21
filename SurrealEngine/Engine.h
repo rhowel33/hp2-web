@@ -252,7 +252,7 @@ private:
 	void OpenHarryPotter2FrontEnd();
 	void HarryPotter2LevelLoadDone();
 	std::string GetHarryPotter2GameState();
-	void ScreenActorsByGameState(const std::string& gameState);
+	bool ScreenActorsByGameState(const std::string& gameState);
 	void RunHarryPotter2FrontEnd();
 	void StartHarryPotter2Game();
 	void SaveScreenshot(const std::string& filename);
