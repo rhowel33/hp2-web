@@ -16,6 +16,9 @@ public:
 	Array<UActor*> EncroachingActors(UActor* actor);
 
 private:
+	// Does the actor's cylinder overlap the brush of brushActor (a mover)?
+	static bool BrushActorOverlap(UActor* brushActor, UActor* actor);
+
 	// Sphere/actor overlap test
 	static bool SphereActorOverlap(const dvec3& origin, double sphereRadius, UActor* actor);
 

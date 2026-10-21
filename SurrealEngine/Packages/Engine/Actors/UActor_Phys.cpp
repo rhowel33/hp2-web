@@ -563,8 +563,8 @@ CollisionHit UActor::SweepHP2Mover(const vec3& delta)
 			first = hit;
 	}
 
-	// Every other actor near the swept box is tested against the real box. A square box sweep also skips the actors it
-	// starts out overlapping: the Ectoplasma behind that beam never blocked it.
+	// Every other actor near the swept box is tested against the real box. A square box sweep also skips every actor it
+	// starts out overlapping, even one it pushes further into: the Ectoplasma behind that beam never blocked it.
 	vec3 sweptCenter = center + delta * 0.5f;
 	vec3 sweptExtent = extent + vec3(std::abs(delta.x), std::abs(delta.y), std::abs(delta.z)) * 0.5f;
 	float sweptRadius = std::sqrt(sweptExtent.x * sweptExtent.x + sweptExtent.y * sweptExtent.y);
@@ -607,6 +607,11 @@ CollisionHit UActor::SweepHP2Mover(const vec3& delta)
 			misses = enter > leave;
 		}
 		if (misses || enter >= first.Fraction)
+			continue;
+
+		// Starting inside the actor, UE1's cylinder line check (UPrimitive::LineCheck) only stops a move that heads further
+		// in horizontally. Ch2Skurge's pit pads start overlapped by the EctoplasmaBIG above them and still sink.
+		if (enter <= 0.0f && delta.x * (center.x - actorCenter.x) + delta.y * (center.y - actorCenter.y) >= -0.1f)
 			continue;
 
 		first = CollisionHit(enter, enter > 0.0f ? normal : -normalize(delta), actor, nullptr, nullptr);
@@ -729,6 +734,17 @@ CollisionHit UActor::TryMove(const vec3& delta, bool dryRun, bool isOwnBaseBlock
 
 			if (isBlocking)
 				CallEvent(actor, EventName::EncroachedBy, { ExpressionValue::ObjectValue(this) }).ToBool();
+		}
+
+		// UE1's CheckEncroachment, which MoveActor calls with bTouchNotify, also touches what the mover now overlaps
+		// without being blocked by it. Ch2Skurge's pit pads sink into the Mover proximity triggers that open the way on.
+		if (engine->LaunchInfo.IsHarryPotter2() && bCollideActors())
+		{
+			for (UActor* actor : encroachingActors)
+			{
+				if (actor != this && actor->bCollideActors() && !blocks(actor) && !actor->IsBasedOn(this) && !IsBasedOn(actor))
+					Touch(actor);
+			}
 		}
 	}
 

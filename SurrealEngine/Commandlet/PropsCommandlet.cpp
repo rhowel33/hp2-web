@@ -417,6 +417,22 @@ void PropsCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 		return;
 	}
 
+	// "props <mover> encroach [dx dy dz]": the actors the mover's brush overlaps (after an optional offset), and which block it
+	if ((words.size() == 2 || words.size() == 5) && words[1] == "encroach")
+	{
+		vec3 offset(0.0f);
+		if (words.size() == 5)
+			offset = vec3((float)std::atof(words[2].c_str()), (float)std::atof(words[3].c_str()), (float)std::atof(words[4].c_str()));
+		vec3 location = found->Location();
+		found->Location() = location + offset;
+		Array<UActor*> actors = engine->Level->Collision.EncroachingActors(found);
+		found->Location() = location;
+		for (UActor* actor : actors)
+			console->WriteOutput("    " + actor->Name.ToString() + " (" + actor->Class->Name.ToString() + ")" + (found->IsBlockedByHP2(actor) ? " blocks" : " passes") + console->NewLine());
+		console->WriteOutput("    " + std::to_string(actors.size()) + " actors" + console->NewLine());
+		return;
+	}
+
 	// "props <actor> setbase <other|None>": SetBase, which keeps the bases' lists of based actors in step
 	if (words.size() == 3 && words[1] == "setbase")
 	{

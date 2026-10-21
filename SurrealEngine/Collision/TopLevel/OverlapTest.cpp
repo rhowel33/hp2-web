@@ -5,6 +5,8 @@
 #include "Collision/BottomLevel/OverlapAABBModel.h"
 #include "Packages/Engine/Actors/UActor.h"
 #include "Packages/Engine/Actors/Brush/UMover.h"
+#include "Packages/Engine/Resources/Level/UModel.h"
+#include "Engine.h"
 
 CollisionHitList OverlapTester::TestOverlap(const vec3& location, float height, float radius, bool testActors, bool testWorld, bool visibilityOnly)
 {
@@ -202,22 +204,14 @@ Array<UActor*> OverlapTester::EncroachingActors(UActor* actor)
 	if (!brush)
 		return CollidingActors(actor->Location(), actor->CollisionHeight(), actor->CollisionRadius());
 
-	// To do: is radius and height correct for a mover? Should it use the brush bounding box?
-
-	vec3 origin = actor->Location();
-	float height = actor->CollisionHeight();
-	float radius = actor->CollisionRadius();
-	vec3 extents = { radius, radius, height };
-
-	mat4 rotateObjToWorld = Coords::Rotation(actor->Rotation()).ToMatrix();
-	mat4 rotateWorldToObj = mat4::transpose(rotateObjToWorld);
-	vec3 prePivot = actor->PrePivot();
-
+	// Search the cells the brush covers. Its CollisionRadius and CollisionHeight say nothing about the brush's size.
 	vec3 mainScale(1.0f);
 	if (UMover* mover = UActor::TryCast<UMover>(actor))
-	{
 		mainScale = mover->MainScale().Scale;
-	}
+	mat4 objectToWorld = mat4::translate(actor->Location()) * Coords::Rotation(actor->Rotation()).ToMatrix() * mat4::scale(mainScale) * mat4::translate(-actor->PrePivot());
+	BBox bbox = brush->BoundingBox.transform(objectToWorld);
+	vec3 origin = bbox.center();
+	vec3 extents = bbox.extents();
 
 	Array<UActor*> hits;
 
@@ -234,22 +228,13 @@ Array<UActor*> OverlapTester::EncroachingActors(UActor* actor)
 				{
 					for (UActor* testActor : GetActors(x, y, z))
 					{
-						if (actor->Collision.CheckCounter != checkCounter)
+						if (testActor->Collision.CheckCounter != checkCounter)
 						{
-							actor->Collision.CheckCounter = checkCounter;
+							testActor->Collision.CheckCounter = checkCounter;
 							if (testActor == actor || testActor->Brush())
 								continue;
 
-							vec3 localOrigin = (rotateWorldToObj * vec4(testActor->Location() - origin, 1.0f)).xyz() / mainScale + prePivot;
-
-							float testHeight = testActor->CollisionHeight();
-							float testRadius = testActor->CollisionRadius();
-							vec3 testExtents = { testRadius, testRadius, testHeight };
-							testExtents /= mainScale;
-
-							OverlapAABBModel test;
-							auto modelHits = test.TestOverlap(brush, localOrigin, testExtents, false);
-							if (!modelHits.empty())
+							if (BrushActorOverlap(actor, testActor))
 								hits.push_back(testActor);
 						}
 					}
@@ -280,8 +265,27 @@ Array<UActor*> OverlapTester::EncroachingActors(UActor* actor)
 	return uniqueHits;
 }
 
+bool OverlapTester::BrushActorOverlap(UActor* brushActor, UActor* actor)
+{
+	vec3 mainScale(1.0f);
+	if (UMover* mover = UActor::TryCast<UMover>(brushActor))
+		mainScale = mover->MainScale().Scale;
+
+	mat4 rotateWorldToObj = mat4::transpose(Coords::Rotation(brushActor->Rotation()).ToMatrix());
+	vec3 localOrigin = (rotateWorldToObj * vec4(actor->Location() - brushActor->Location(), 1.0f)).xyz() / mainScale + brushActor->PrePivot();
+	vec3 extents = vec3(actor->CollisionRadius(), actor->CollisionRadius(), actor->CollisionHeight()) / mainScale;
+
+	OverlapAABBModel test;
+	return !test.TestOverlap(brushActor->Brush(), localOrigin, extents, false).empty();
+}
+
 bool OverlapTester::IsOverlapping(UActor* actor1, UActor* actor2)
 {
+	// UE1 tests a brush against the other actor's cylinder. HP2 movers touch what they sink into (Ch2Skurge's pit pads
+	// and the Mover proximity triggers below them), so they need this to stay touching.
+	if (engine->LaunchInfo.IsHarryPotter2() && (actor1->Brush() != nullptr) != (actor2->Brush() != nullptr))
+		return actor1->Brush() ? BrushActorOverlap(actor1, actor2) : BrushActorOverlap(actor2, actor1);
+
 	// Test the plain cylinder against the other actor's shape
 	CollisionShape shape;
 	if (CollisionShape::Get(actor1, shape) && !CollisionShape::Get(actor2, shape))
