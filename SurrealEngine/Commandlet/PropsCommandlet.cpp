@@ -7,6 +7,7 @@
 #include "Packages/Core/UClass.h"
 #include "Packages/Core/Properties/UProperty.h"
 #include "Packages/Engine/Actors/UActor.h"
+#include "Packages/Engine/Actors/Info/ULevelInfo.h"
 #include "Packages/Engine/Resources/Level/ULevel.h"
 #include "Packages/Engine/Resources/Mesh/UMesh.h"
 #include "Packages/Engine/Resources/Level/UModel.h"
@@ -234,6 +235,28 @@ void PropsCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 		}
 		if (hits.empty())
 			console->WriteOutput("    no hits" + console->NewLine());
+		return;
+	}
+
+	// "props <actor> tracetex": what Actor.TraceTexture finds 128 units below the actor, the trace harry's footstep and
+	// landing sounds use
+	if (words.size() == 2 && words[1] == "tracetex")
+	{
+		vec3 start = found->Location();
+		vec3 end = start - vec3(0.0f, 0.0f, 128.0f);
+		TraceFlags traceFlags;
+		traceFlags.world = true;
+		CollisionHit hit = found->XLevel()->Collision.TraceFirstHit(start, end, found, vec3(0.0f), traceFlags);
+		UModel* model = found->XLevel()->Model;
+		int nodeIndex = hit.Node && (!hit.Actor || hit.Actor == found->Level()) && !model->Nodes.empty() ? (int)(hit.Node - &model->Nodes.front()) : -1;
+		console->WriteOutput("    hit fraction " + std::to_string(hit.Fraction) + " node " + std::to_string(nodeIndex) + " actor " +
+			(hit.Actor ? hit.Actor->Name.ToString() : std::string("None")) + " normal z " + std::to_string(hit.Normal.z) + console->NewLine());
+
+		int flags = 0;
+		UTexture* texture = found->TraceTexture(end, start, flags);
+		std::string footstep = texture && texture->HasProperty("FootstepSound") ? texture->GetPropertyAsString("FootstepSound") : "-";
+		console->WriteOutput("    texture " + (texture ? texture->Name.ToString() : std::string("None")) + " FootstepSound " + footstep +
+			" flags " + std::to_string(flags) + console->NewLine());
 		return;
 	}
 

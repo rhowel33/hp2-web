@@ -1200,9 +1200,9 @@ void NActor::ModifySound(UObject* Self, uint8_t parameter, float Value, std::opt
 
 void NActor::TraceTexture(UObject* Self, const vec3& TraceEnd, const vec3& TraceStart, int& Flags, std::optional<bool> bTraceDecals, UObject*& ReturnValue)
 {
-	LogUnimplemented("Actor.TraceTexture");
-	Flags = 0;
-	ReturnValue = nullptr;
+	// bTraceDecals would return the texture of a decal on the hit surface instead; no HP2 script asks for it
+	UActor* SelfActor = UObject::Cast<UActor>(Self);
+	ReturnValue = SelfActor->TraceTexture(TraceEnd, TraceStart, Flags);
 }
 
 void NActor::SaveGameExists(UObject* Self, BitfieldBool& ReturnValue)

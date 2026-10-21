@@ -20,6 +20,7 @@ class U227Projector;
 class U227AnimationNotify;
 class CollisionHit;
 class BspNode;
+class BspSurface;
 
 struct PointRegion
 {
@@ -604,6 +605,8 @@ public:
 	bool TryHP2Mount(UPawn* pawn, const CollisionHit& hit);
 	bool FindHP2Mount(UPawn* pawn, const vec3& location, const Rotator& rotation, const CollisionHit& wallHit, vec3& delta, bool ignoreSurfaceFlags = false, std::string* debug = nullptr);
 	uint32_t GetHitSurfaceFlags(const CollisionHit& hit, const vec3& hitLocation, float tolerance);
+	const BspSurface* GetHitSurface(const CollisionHit& hit, const vec3& hitLocation, float tolerance);
+	UTexture* TraceTexture(const vec3& traceEnd, const vec3& traceStart, int& flags);
 	void StartRootMotion(const NameString& sequence);
 	void TickRootMotion();
 	bool RootMotionActive = false;

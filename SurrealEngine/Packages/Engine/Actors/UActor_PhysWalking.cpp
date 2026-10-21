@@ -9,6 +9,7 @@
 #include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
 #include "Packages/Engine/Resources/Level/ULevel.h"
 #include "Packages/Engine/Resources/Level/UModel.h"
+#include "Packages/Engine/Resources/Textures/UTexture.h"
 #include "Engine.h"
 
 bool UActor::ShouldAbortJumping(UPawn* pawn, vec3 oldPosition, vec3 stepDownDelta)
@@ -130,11 +131,17 @@ const uint32_t PF_HP2Mountable = 0x00001000;
 // give or take the tolerance (Mount uses the pawn's largest extent). Movers are searched in their brush's own space.
 uint32_t UActor::GetHitSurfaceFlags(const CollisionHit& hit, const vec3& hitLocation, float tolerance)
 {
+	const BspSurface* surface = GetHitSurface(hit, hitLocation, tolerance);
+	return surface ? surface->PolyFlags : 0;
+}
+
+const BspSurface* UActor::GetHitSurface(const CollisionHit& hit, const vec3& hitLocation, float tolerance)
+{
 	UModel* model = hit.Actor ? hit.Actor->Brush() : XLevel()->Model;
 	if (!model || !hit.Node || model->Nodes.empty())
-		return 0;
+		return nullptr;
 	if (hit.Node < &model->Nodes.front() || hit.Node > &model->Nodes.back())
-		return 0;
+		return nullptr;
 
 	vec3 location = hitLocation;
 	vec3 normal = hit.Normal;
@@ -201,9 +208,29 @@ uint32_t UActor::GetHitSurfaceFlags(const CollisionHit& hit, const vec3& hitLoca
 		const BspNode& node = model->Nodes[index];
 		vec3 planeNormal(node.PlaneX, node.PlaneY, node.PlaneZ);
 		if (node.NumVertices > 0 && dot(planeNormal, normal) >= 0.99f && contains(node, planeNormal))
-			return node.Surf >= 0 && node.Surf < (int)model->Surfaces.size() ? model->Surfaces[node.Surf].PolyFlags : 0;
+			return node.Surf >= 0 && node.Surf < (int)model->Surfaces.size() ? &model->Surfaces[node.Surf] : nullptr;
 	}
-	return 0;
+	return nullptr;
+}
+
+// HP2's AActor::execTraceTexture: a zero extent trace against the level only (TRACE_Level), returning the texture of
+// the surface it hit and, in Flags, the surface's PolyFlags with the texture's. harry and HChar trace 128 units down
+// for the footstep and landing sounds (Texture.FootstepSound). It returns None, with Flags 0, when no surface was hit.
+UTexture* UActor::TraceTexture(const vec3& traceEnd, const vec3& traceStart, int& flags)
+{
+	flags = 0;
+	TraceFlags traceFlags;
+	traceFlags.world = true;
+	CollisionHit hit = XLevel()->Collision.TraceFirstHit(traceStart, traceEnd, this, vec3(0.0f), traceFlags);
+	if (!hit.Node || (hit.Actor && hit.Actor != Level())) // a world hit reports the LevelInfo as its actor
+		return nullptr;
+	hit.Actor = nullptr;
+
+	const BspSurface* surface = GetHitSurface(hit, traceStart + (traceEnd - traceStart) * hit.Fraction, 1.0f);
+	if (!surface)
+		return nullptr;
+	flags = (int)(surface->PolyFlags | (surface->Material ? surface->Material->PolyFlags() : 0));
+	return surface->Material;
 }
 
 bool UActor::FindHP2Mount(UPawn* pawn, const vec3& location, const Rotator& rotation, const CollisionHit& wallHit, vec3& delta, bool ignoreSurfaceFlags, std::string* debug)
