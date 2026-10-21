@@ -43,6 +43,7 @@
 			<button class="button" id="play" hidden>Play</button>
 			<label class="button" id="choose" aria-disabled="true">Choose game folder<input type="file" id="folder" webkitdirectory multiple></label>
 			<button class="link" id="forget" hidden>Remove the stored game files</button>
+			<button class="button secondary" id="copy-log" hidden>Copy log</button>
 		</div>
 		<div id="status">Loading engine...</div>
 	</div>
@@ -76,19 +77,52 @@
 	// The error that stopped the engine. Its message and call stack arrive as the following error lines
 	let crashText = null;
 
-	function writeLogLine(text, isError) {
-		if (!logPanel.hidden) {
-			const line = document.createElement('div');
-			line.textContent = text;
-			if (isError)
-				line.className = 'error';
-			logPanel.appendChild(line);
-			while (logPanel.childNodes.length > 2000)
-				logPanel.removeChild(logPanel.firstChild);
-			logPanel.scrollTop = logPanel.scrollHeight;
+	// The last lines written, so that what led up to a crash can be reported. The log panel only gets them after a crash
+	// (or all along with ?log), since filling it costs frame time
+	const logHistory = new Array(2000);
+	let logHistoryNext = 0;
+
+	function logHistoryLines() {
+		const lines = [];
+		for (let i = 0; i < logHistory.length; i++) {
+			const line = logHistory[(logHistoryNext + i) % logHistory.length];
+			if (line)
+				lines.push(line);
 		}
+		return lines;
+	}
+
+	function appendLogPanelLine(text, isError) {
+		const line = document.createElement('div');
+		line.textContent = text;
+		if (isError)
+			line.className = 'error';
+		logPanel.appendChild(line);
+		while (logPanel.childNodes.length > logHistory.length)
+			logPanel.removeChild(logPanel.firstChild);
+		logPanel.scrollTop = logPanel.scrollHeight;
+	}
+
+	function writeLogLine(text, isError) {
+		logHistory[logHistoryNext] = { text, isError };
+		logHistoryNext = (logHistoryNext + 1) % logHistory.length;
+		if (!logPanel.hidden || crashText !== null)
+			appendLogPanelLine(text, isError);
 		(isError ? console.error : console.log)(text);
 	}
+
+	const copyLogButton = document.getElementById('copy-log');
+	copyLogButton.addEventListener('click', async () => {
+		const text = logHistoryLines().map((line) => line.text).join('\n');
+		try {
+			await navigator.clipboard.writeText(text);
+			copyLogButton.textContent = 'Log copied';
+		} catch {
+			// No clipboard access: show the log so it can be selected and copied by hand
+			logPanel.hidden = false;
+			getSelection().selectAllChildren(logPanel);
+		}
+	});
 
 	// Scripts can log the same warning and call stack hundreds of times a second (HP2 does while ectoplasm grows back),
 	// and every line written costs frame time. So a log line is written at most once every few seconds, and how often
@@ -108,6 +142,9 @@
 	setInterval(() => writeRepeatCounts(performance.now() - repeatInterval), repeatInterval);
 
 	function log(text, isError) {
+		const isCrash = isError && text.startsWith('Execution could not continue');
+		if (isCrash)
+			writeRepeatCounts(Infinity);
 		if (!isError) {
 			const now = performance.now();
 			const entry = repeatedLines.get(text);
@@ -120,10 +157,15 @@
 			repeatedLines.set(text, { time: now, count: 0 });
 		}
 		writeLogLine(text, isError);
-		if (isError && text.startsWith('Execution could not continue')) {
+		if (isCrash) {
+			if (logPanel.hidden) {
+				for (const line of logHistoryLines())
+					appendLogPanelLine(line.text, line.isError);
+			}
 			crashText = text;
 			overlay.hidden = false;
 			captureHint.hidden = true;
+			copyLogButton.hidden = false;
 			setStatus(crashText, true);
 		} else if (isError && crashText !== null && crashText.split('\n').length < 20) {
 			crashText += '\n' + text;
