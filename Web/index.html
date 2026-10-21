@@ -76,16 +76,50 @@
 	// The error that stopped the engine. Its message and call stack arrive as the following error lines
 	let crashText = null;
 
-	function log(text, isError) {
-		const line = document.createElement('div');
-		line.textContent = text;
-		if (isError)
-			line.className = 'error';
-		logPanel.appendChild(line);
-		while (logPanel.childNodes.length > 2000)
-			logPanel.removeChild(logPanel.firstChild);
-		logPanel.scrollTop = logPanel.scrollHeight;
+	function writeLogLine(text, isError) {
+		if (!logPanel.hidden) {
+			const line = document.createElement('div');
+			line.textContent = text;
+			if (isError)
+				line.className = 'error';
+			logPanel.appendChild(line);
+			while (logPanel.childNodes.length > 2000)
+				logPanel.removeChild(logPanel.firstChild);
+			logPanel.scrollTop = logPanel.scrollHeight;
+		}
 		(isError ? console.error : console.log)(text);
+	}
+
+	// Scripts can log the same warning and call stack hundreds of times a second (HP2 does while ectoplasm grows back),
+	// and every line written costs frame time. So a log line is written at most once every few seconds, and how often
+	// it came in the meantime is written when that time is up. Errors are always written.
+	const repeatInterval = 5000;
+	const repeatedLines = new Map();
+
+	function writeRepeatCounts(oldestTime) {
+		for (const [text, entry] of repeatedLines) {
+			if (entry.time > oldestTime)
+				continue;
+			if (entry.count > 0)
+				writeLogLine(`(${entry.count} more times) ${text}`, false);
+			repeatedLines.delete(text);
+		}
+	}
+	setInterval(() => writeRepeatCounts(performance.now() - repeatInterval), repeatInterval);
+
+	function log(text, isError) {
+		if (!isError) {
+			const now = performance.now();
+			const entry = repeatedLines.get(text);
+			if (entry && now - entry.time < repeatInterval) {
+				entry.count++;
+				return;
+			}
+			if (entry && entry.count > 0)
+				writeLogLine(`(${entry.count} more times) ${text}`, false);
+			repeatedLines.set(text, { time: now, count: 0 });
+		}
+		writeLogLine(text, isError);
 		if (isError && text.startsWith('Execution could not continue')) {
 			crashText = text;
 			overlay.hidden = false;
