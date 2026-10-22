@@ -24,9 +24,8 @@ void CallstackCommandlet::OnCommand(DebuggerApp* console, const std::string& arg
 		{
 			std::string name = frame->GetName();
 
-			if (frame->GetStatementIndex() > 0) // StatementIndex points at the NEXT statement to be executed
+			if (Expression* statement = frame->GetCurrentStatement())
 			{
-				Expression* statement = func->Code->Statements[frame->GetStatementIndex() - 1];
 				int line = func->GetStatementLine(statement);
 				if (line == -1)
 					line = func->Line;

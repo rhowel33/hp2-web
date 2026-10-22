@@ -42,7 +42,15 @@ void Frame::SetState(UStruct* func)
 	DeinitVariables();
 	Func = func;
 	State = UObject::TryCast<UState>(func);
+	StatementIndex = 0; // a place in the old state's code; GotoLabel finds one in the new state's
 	InitVariables();
+}
+
+Expression* Frame::GetCurrentStatement() const
+{
+	if (!Func || !Func->Code || StatementIndex == 0 || StatementIndex > Func->Code->Statements.size())
+		return nullptr;
+	return Func->Code->Statements[StatementIndex - 1];
 }
 
 #define VM_VARIABLE_STACK_CAPACITY (1024*1024)
@@ -278,10 +286,10 @@ std::string Frame::GetCallstack()
 		{
 			name += " line " + std::to_string(func->Line);
 
-			if (frame->StatementIndex > 0) // StatementIndex points at the NEXT statement to be executed
+			if (Expression* statement = frame->GetCurrentStatement())
 			{
 				name += ": ";
-				name += GetDisassembly(func->Code->Statements[frame->StatementIndex - 1]);
+				name += GetDisassembly(statement);
 			}
 		}
 		if (!result.empty()) result += newline;

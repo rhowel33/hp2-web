@@ -89,6 +89,9 @@ public:
 	void* GetVariables() const { return Variables; }
 	std::string GetName();
 	size_t GetStatementIndex() const { return StatementIndex; }
+	// The statement the frame is on (the one before StatementIndex), or null when it has none: it hasn't started, or
+	// it went to a state with no code there
+	Expression* GetCurrentStatement() const;
 	UObject* GetUObject() const { return Object; }
 	LatentRunState GetLatentState() const { return LatentState; }
 

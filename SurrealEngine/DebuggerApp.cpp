@@ -380,9 +380,8 @@ void DebuggerApp::PrintCurrentFrame()
 	if (auto frame = GetCurrentFrame())
 	{
 		std::string name = frame->GetName();
-		if (frame->GetStatementIndex() > 0) // StatementIndex points at the NEXT statement to be executed
+		if (Expression* statement = frame->GetCurrentStatement())
 		{
-			Expression* statement = frame->GetFunc()->Code->Statements[frame->GetStatementIndex() - 1];
 			int line = frame->GetFunc()->GetStatementLine(statement);
 			if (line == -1)
 			{
@@ -390,7 +389,7 @@ void DebuggerApp::PrintCurrentFrame()
 
 				WriteOutput("#" + std::to_string(CallstackIndex) + ": " + ColorEscape(96) + name + ResetEscape() + " line " + ColorEscape(96) + std::to_string(line) + ResetEscape());
 				WriteOutput(": ");
-				PrintPrettyExpression::Print([&](const std::string& text) { WriteOutput(text); }, frame->GetFunc()->Code->Statements[frame->GetStatementIndex() - 1]);
+				PrintPrettyExpression::Print([&](const std::string& text) { WriteOutput(text); }, statement);
 				WriteOutput(NewLine());
 			}
 			else
