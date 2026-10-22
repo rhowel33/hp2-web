@@ -237,6 +237,36 @@ extern "C" EMSCRIPTEN_KEEPALIVE const char* SurrealListSpellTargets()
 	return result.c_str();
 }
 
+// Colliding actors within a distance of a spot: "name class x,y,z r=radius h=height [block] [CollisionType]; ...". For testing from the browser
+extern "C" EMSCRIPTEN_KEEPALIVE const char* SurrealListActorsNear(float x, float y, float z, float distance)
+{
+	static std::string result;
+	result.clear();
+	if (!engine || !engine->Level)
+		return result.c_str();
+	for (UActor* actor : engine->Level->Actors)
+	{
+		if (!actor || actor->bDeleteMe() || !actor->bCollideActors())
+			continue;
+		vec3 location = actor->Location();
+		if (length(location - vec3(x, y, z)) > distance)
+			continue;
+		result += actor->Name.ToString() + " " + actor->Class->Name.ToString() + " " + std::to_string((int)location.x) + "," + std::to_string((int)location.y) + "," + std::to_string((int)location.z);
+		result += " r=" + std::to_string((int)actor->CollisionRadius()) + " h=" + std::to_string((int)actor->CollisionHeight());
+		if (actor->bBlockActors())
+			result += " block";
+		try
+		{
+			result += " " + actor->GetPropertyAsString("CollisionType");
+		}
+		catch (const std::exception&)
+		{
+		}
+		result += "; ";
+	}
+	return result.c_str();
+}
+
 // The sounds playing right now: "Channel n: Vol: v Name; ...", like the audio stats overlay. For testing from the browser
 extern "C" EMSCRIPTEN_KEEPALIVE const char* SurrealPlayingSounds()
 {
