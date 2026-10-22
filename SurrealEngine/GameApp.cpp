@@ -93,20 +93,19 @@ extern "C" EMSCRIPTEN_KEEPALIVE void SurrealSetPlayerPosition(float x, float y, 
 	player->ViewRotation().Yaw = yaw;
 }
 
-// Moves any actor in the current level, touching what it lands in like the player teleport does. For testing from the browser
-extern "C" EMSCRIPTEN_KEEPALIVE void SurrealSetActorPosition(const char* name, float x, float y, float z)
+// Moves any actor in the current level, touching what it lands in like the player teleport does.
+// Returns false if there's no such actor or it can't go there (such as outside the level). For testing from the browser
+extern "C" EMSCRIPTEN_KEEPALIVE bool SurrealSetActorPosition(const char* name, float x, float y, float z)
 {
 	if (!engine || !engine->Level)
-		return;
+		return false;
 	NameString actorName = name;
 	for (UActor* actor : engine->Level->Actors)
 	{
 		if (actor && actor->Name == actorName)
-		{
-			actor->SetLocation(vec3(x, y, z));
-			break;
-		}
+			return actor->SetLocation(vec3(x, y, z));
 	}
+	return false;
 }
 
 // Triggers every actor tagged with an event, as if the player set off a trigger with that Event (like the debugger's "props event").
