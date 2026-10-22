@@ -110,7 +110,10 @@ void CollisionSystem::SetLevel(ULevel* level)
 
 void CollisionSystem::AddToCollision(UActor* actor)
 {
-	if (actor->bCollideActors())
+	// Like FCollisionHash::AddActor, never take back a destroyed actor. Physics can still move one after its script
+	// destroyed it (a HitWall that Destroys, then the rest of the falling step), and it would block forever after:
+	// the spikes Ch3Diffindo's plants shoot stopped GridMover1 on its track.
+	if (actor->bCollideActors() && !actor->bDeleteMe())
 	{
 		vec3 location = actor->Location();
 		float height = actor->CollisionHeight();
