@@ -556,11 +556,14 @@ CollisionHit UActor::SweepHP2Mover(const vec3& delta)
 	if (!bCollideActors())
 		return first;
 
+	// What rides on this mover moves with it and never blocks it. Note that a->IsBasedOn(b) here means b stands on a
+	// (directly or further up): asking it the other way round let Harry stop Ch3Diffindo's lift on every way up.
+
 	// Other movers keep the collision system's sweep. It only traces movers along with the world (the level hits it also
 	// returns are skipped here); with actors alone a falling GridMover dropped through Ch2Skurge's see-saw.
 	for (const CollisionHit& hit : XLevel()->Collision.Trace(center, center + delta, extent.z, std::max(extent.x, extent.y), true, true, false))
 	{
-		if (hit.Actor && hit.Actor != this && hit.Actor->Brush() && !hit.Actor->IsBasedOn(this) && IsBlockedByHP2(hit.Actor) && hit.Fraction < first.Fraction)
+		if (hit.Actor && hit.Actor != this && hit.Actor->Brush() && !IsBasedOn(hit.Actor) && IsBlockedByHP2(hit.Actor) && hit.Fraction < first.Fraction)
 			first = hit;
 	}
 
@@ -571,7 +574,7 @@ CollisionHit UActor::SweepHP2Mover(const vec3& delta)
 	float sweptRadius = std::sqrt(sweptExtent.x * sweptExtent.x + sweptExtent.y * sweptExtent.y);
 	for (UActor* actor : XLevel()->Collision.CollidingActors(sweptCenter, sweptExtent.z, sweptRadius))
 	{
-		if (actor == this || actor->Brush() || actor->IsBasedOn(this) || !IsBlockedByHP2(actor))
+		if (actor == this || actor->Brush() || IsBasedOn(actor) || !IsBlockedByHP2(actor))
 			continue;
 
 		// HP2's boxes are swept in their own frame (UBox::LineCheck). A mover that starts inside one is only stopped by a
