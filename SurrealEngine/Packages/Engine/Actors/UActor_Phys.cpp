@@ -112,7 +112,16 @@ bool UActor::SetRotation(const Rotator& newRotation)
 	// To do: return false if there isn't room
 
 	Rotator delta = newRotation - Rotation();
+
+	// A brush is in the collision hash where its rotated box is, so turning one moves it there. Adv4Greenhouse's bridge
+	// turns in place, and the arm it swings out was walked through.
+	bool rehash = Brush() && XLevel() && (delta.Yaw != 0 || delta.Pitch != 0 || delta.Roll != 0);
+	if (rehash)
+		XLevel()->Collision.RemoveFromCollision(this);
 	Rotation() = newRotation;
+	if (rehash)
+		XLevel()->Collision.AddToCollision(this);
+
 	TurnBasedActors(delta);
 	return true;
 }
