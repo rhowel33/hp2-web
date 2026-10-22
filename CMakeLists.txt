@@ -1230,7 +1230,9 @@ if(EMSCRIPTEN)
 			-sINVOKE_RUN=0
 			-sCASE_INSENSITIVE_FS=1
 			-sEXPORTED_RUNTIME_METHODS=callMain,ccall,FS)
+		# index.html loads the engine from the folder named in engine.json, see publish-engine.cmake
 		add_custom_command(TARGET SurrealEngine POST_BUILD
+			COMMAND ${CMAKE_COMMAND} -DBUILD_DIR=$<TARGET_FILE_DIR:SurrealEngine> -P "${CMAKE_CURRENT_SOURCE_DIR}/Web/publish-engine.cmake"
 			COMMAND ${CMAKE_COMMAND} -E copy_if_different
 				"${CMAKE_CURRENT_SOURCE_DIR}/Web/index.html"
 				"${CMAKE_CURRENT_SOURCE_DIR}/Web/devserver.mjs"

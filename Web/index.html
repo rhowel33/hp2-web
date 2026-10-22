@@ -509,7 +509,22 @@
 		await Promise.all(Array.from({ length: 6 }, worker));
 		startGame(false);
 	}
+
+	// Each build is published to its own folder, named in engine.json, so a page that loads while a new build
+	// is being published still gets the script and wasm of one build. Without engine.json they're next to this page.
+	(async () => {
+		let dir = '';
+		try {
+			const response = await fetch('engine.json', { cache: 'no-store' });
+			if (response.ok)
+				dir = (await response.json()).dir;
+		} catch { }
+		Module.locateFile = (path) => dir + path;
+		const script = document.createElement('script');
+		script.src = dir + 'SurrealEngine.js';
+		script.onerror = () => setStatus('The game engine could not be loaded. Reload the page to try again.', true);
+		document.body.appendChild(script);
+	})();
 </script>
-<script async src="SurrealEngine.js"></script>
 </body>
 </html>
