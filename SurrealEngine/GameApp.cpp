@@ -21,6 +21,7 @@
 #include "Packages/Engine/Subsystems/USurrealAudioDevice.h"
 #include "Packages/Core/Properties/UProperty.h"
 #include "Packages/Core/UClass.h"
+#include "VM/ScriptCall.h"
 #include <emscripten.h>
 
 // The browser must get control back after every frame, so the engine is driven from its main loop
@@ -105,6 +106,34 @@ extern "C" EMSCRIPTEN_KEEPALIVE void SurrealSetActorPosition(const char* name, f
 			actor->SetLocation(vec3(x, y, z));
 			break;
 		}
+	}
+}
+
+// Triggers every actor tagged with an event, as if the player set off a trigger with that Event (like the debugger's "props event").
+// For testing from the browser, since causeevent needs cheats
+extern "C" EMSCRIPTEN_KEEPALIVE int SurrealTriggerEvent(const char* event)
+{
+	if (!engine || !engine->Level)
+		return 0;
+	try
+	{
+		UActor* player = engine->viewport ? engine->viewport->Actor() : nullptr;
+		NameString tag = event;
+		int count = 0;
+		Array<UActor*> actors = engine->Level->Actors;
+		for (UActor* actor : actors)
+		{
+			if (!actor || actor->bDeleteMe() || actor->Tag() != tag)
+				continue;
+			CallEvent(actor, "Trigger", { ExpressionValue::ObjectValue(player), ExpressionValue::ObjectValue(player) });
+			count++;
+		}
+		return count;
+	}
+	catch (const std::exception& e)
+	{
+		std::cerr << "Triggering " << event << " failed: " << e.what() << std::endl;
+		return 0;
 	}
 }
 
