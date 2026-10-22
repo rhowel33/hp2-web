@@ -267,6 +267,77 @@ double CollisionShape::Trace(const dvec3& origin, const dvec3& dirNormalized, do
 	}
 }
 
+bool CollisionShape::SweepBox(const dvec3& start, const dvec3& delta, const dvec3& extent, double& time, vec3& normal) const
+{
+	// In the shape's frame the swept box is the local box around it
+	dvec3 o = ToLocal(start);
+	dvec3 d = DirToLocal(delta);
+	dvec3 e = Extents;
+	for (int i = 0; i < 3; i++)
+		e[i] += std::abs(Axes[i].x) * extent.x + std::abs(Axes[i].y) * extent.y + std::abs(Axes[i].z) * extent.z;
+
+	// How far a box at p is inside: the shortest way out, along axis. Less than 0.003 counts as outside.
+	const double touching = 0.003;
+	auto depth = [&](const dvec3& p, int& axis) -> double
+	{
+		double best = std::numeric_limits<double>::infinity();
+		for (int i = 0; i < 3; i++)
+		{
+			double inside = e[i] - std::abs(p[i]);
+			if (inside < best)
+			{
+				best = inside;
+				axis = i;
+			}
+		}
+		return best;
+	};
+
+	int startAxis = 0, endAxis = 0;
+	double startDepth = depth(o, startAxis);
+	if (startDepth > touching)
+	{
+		double endDepth = depth(o + d, endAxis);
+		if (endDepth <= touching || endDepth <= startDepth)
+			return false;
+		dvec3 n(0.0);
+		n[startAxis] = o[startAxis] >= 0.0 ? 1.0 : -1.0;
+		normal = vec3(DirToWorld(n));
+		time = 0.0;
+		return true;
+	}
+
+	// Otherwise the first face it reaches from outside (or from touching it), where the box is within the other faces
+	bool hit = false;
+	time = 1.0;
+	for (int i = 0; i < 3; i++)
+	{
+		for (double side : { -1.0, 1.0 })
+		{
+			double outside = side * o[i] - e[i];
+			double speed = -side * d[i];
+			if (outside <= -touching || speed <= 0.0 || std::max(outside, 0.0) >= speed * time)
+				continue;
+			double t = std::max(outside / speed, 0.0);
+			dvec3 p = o + d * t;
+			bool within = true;
+			for (int j = 0; j < 3; j++)
+			{
+				if (j != i && std::abs(p[j]) >= e[j])
+					within = false;
+			}
+			if (!within)
+				continue;
+			dvec3 n(0.0);
+			n[i] = side;
+			normal = vec3(DirToWorld(n));
+			time = t;
+			hit = true;
+		}
+	}
+	return hit;
+}
+
 bool CollisionShape::OverlapsCylinder(const dvec3& center, double height, double radius) const
 {
 	dvec3 o = ToLocal(center);

@@ -574,11 +574,23 @@ CollisionHit UActor::SweepHP2Mover(const vec3& delta)
 		if (actor == this || actor->Brush() || actor->IsBasedOn(this) || !IsBlockedByHP2(actor))
 			continue;
 
-		// The actor's collision shape, or its cylinder
+		// HP2's boxes are swept in their own frame (UBox::LineCheck). A mover that starts inside one is only stopped by a
+		// move that ends deeper in: Entryhall_hub's dungeon bars open out of the Ectoplasma across the doorway.
+		CollisionShape shape;
+		bool hasShape = CollisionShape::Get(actor, shape);
+		if (hasShape && shape.Type == CollisionShape::Box)
+		{
+			double time;
+			vec3 normal;
+			if (shape.SweepBox(to_dvec3(center), to_dvec3(delta), to_dvec3(extent), time, normal) && time < first.Fraction)
+				first = CollisionHit((float)time, normal, actor, nullptr, nullptr);
+			continue;
+		}
+
+		// The actor's oval cylinder, or its cylinder
 		vec3 actorCenter = actor->Location();
 		vec3 actorExtent(actor->CollisionRadius(), actor->CollisionRadius(), actor->CollisionHeight());
-		CollisionShape shape;
-		if (CollisionShape::Get(actor, shape))
+		if (hasShape)
 			shape.GetBounds(actorCenter, actorExtent);
 		vec3 boxMin = actorCenter - actorExtent - extent, boxMax = actorCenter + actorExtent + extent;
 		float enter = 0.0f, leave = 1.0f;

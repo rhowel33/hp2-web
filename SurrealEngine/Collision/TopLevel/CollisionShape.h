@@ -33,6 +33,11 @@ public:
 	// first touches the shape, or tmax if it doesn't. A sweep starting inside only hits when it moves further in.
 	double Trace(const dvec3& origin, const dvec3& dirNormalized, double tmin, double tmax, double height, double radius, vec3& normal) const;
 
+	// HP2's UBox::LineCheck for a box (half size extent along the world axes) moved from start by delta, as a mover's
+	// brush is swept. Returns false if it misses, else the fraction of delta where it first touches and the normal of
+	// the face it touches. A box that starts inside is only stopped by a move that ends deeper inside.
+	bool SweepBox(const dvec3& start, const dvec3& delta, const dvec3& extent, double& time, vec3& normal) const;
+
 	bool OverlapsCylinder(const dvec3& center, double height, double radius) const;
 	bool OverlapsSphere(const dvec3& center, double radius) const;
 
