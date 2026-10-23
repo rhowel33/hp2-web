@@ -253,6 +253,14 @@ bool SDL2DisplayWindow::GetKeyState(InputKey key)
 	const Uint8* state = SDL_GetKeyboardState(&numkeys);
 	if (!state) return false;
 
+	// The plain Shift, Ctrl and Alt keys are down when either of them is
+	if (key == InputKey::Shift)
+		return state[SDL_SCANCODE_LSHIFT] || state[SDL_SCANCODE_RSHIFT];
+	if (key == InputKey::Ctrl)
+		return state[SDL_SCANCODE_LCTRL] || state[SDL_SCANCODE_RCTRL];
+	if (key == InputKey::Alt)
+		return state[SDL_SCANCODE_LALT] || state[SDL_SCANCODE_RALT];
+
 	SDL_Scancode index = InputKeyToScancode(key);
 	return (index < numkeys) ? state[index] != 0 : false;
 }
@@ -853,10 +861,13 @@ InputKey SDL2DisplayWindow::ScancodeToInputKey(SDL_Scancode keycode)
 		case SDL_SCANCODE_F24:          return InputKey::F24;
 		case SDL_SCANCODE_NUMLOCKCLEAR: return InputKey::NumLock;
 		case SDL_SCANCODE_SCROLLLOCK:   return InputKey::ScrollLock;
-		case SDL_SCANCODE_LSHIFT:       return InputKey::LShift;
-		case SDL_SCANCODE_RSHIFT:       return InputKey::RShift;
-		case SDL_SCANCODE_LCTRL:        return InputKey::LControl;
-		case SDL_SCANCODE_RCTRL:        return InputKey::RControl;
+		// Either Shift, Ctrl or Alt key is the plain one, as on Windows, because games bind those (HP2: Ctrl=Jump)
+		case SDL_SCANCODE_LSHIFT:       return InputKey::Shift;
+		case SDL_SCANCODE_RSHIFT:       return InputKey::Shift;
+		case SDL_SCANCODE_LCTRL:        return InputKey::Ctrl;
+		case SDL_SCANCODE_RCTRL:        return InputKey::Ctrl;
+		case SDL_SCANCODE_LALT:         return InputKey::Alt;
+		case SDL_SCANCODE_RALT:         return InputKey::Alt;
 		case SDL_SCANCODE_GRAVE:        return InputKey::Tilde;
 		default:                        return InputKey::None;
 	}
