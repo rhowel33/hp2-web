@@ -226,8 +226,8 @@ void TraceTester::TraceActor(UActor* actor, const dvec3& origin, double tmin, co
 		{
 			// AABB/Triangle intersect
 			TraceAABBModel tracemodel;
-			dvec3 extents = BrushLocalExtents(rotateObjToWorld, scale, radius, height);
-			brushHits = tracemodel.Trace(mover->Brush(), localOrigin, localTMin, localDirection, localTMax, extents, visibilityOnly);
+			ModelBox box = BrushLocalBox(rotateWorldToObj, scale, radius, height);
+			brushHits = tracemodel.Trace(mover->Brush(), localOrigin, localTMin, localDirection, localTMax, box, visibilityOnly);
 		}
 
 		for (auto& hit : brushHits)

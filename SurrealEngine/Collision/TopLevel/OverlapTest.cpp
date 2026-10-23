@@ -271,13 +271,12 @@ bool OverlapTester::BrushActorOverlap(UActor* brushActor, UActor* actor)
 	if (UMover* mover = UActor::TryCast<UMover>(brushActor))
 		mainScale = mover->MainScale().Scale;
 
-	mat4 rotateObjToWorld = Coords::Rotation(brushActor->Rotation()).ToMatrix();
-	mat4 rotateWorldToObj = mat4::transpose(rotateObjToWorld);
+	mat4 rotateWorldToObj = mat4::transpose(Coords::Rotation(brushActor->Rotation()).ToMatrix());
 	vec3 localOrigin = (rotateWorldToObj * vec4(actor->Location() - brushActor->Location(), 1.0f)).xyz() / mainScale + brushActor->PrePivot();
-	vec3 extents = vec3(BrushLocalExtents(rotateObjToWorld, mainScale, actor->CollisionRadius(), actor->CollisionHeight()));
+	ModelBox box = BrushLocalBox(rotateWorldToObj, mainScale, actor->CollisionRadius(), actor->CollisionHeight());
 
 	OverlapAABBModel test;
-	return !test.TestOverlap(brushActor->Brush(), localOrigin, extents, false).empty();
+	return !test.TestOverlap(brushActor->Brush(), localOrigin, box, false).empty();
 }
 
 bool OverlapTester::IsOverlapping(UActor* actor1, UActor* actor2)

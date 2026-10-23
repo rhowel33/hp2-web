@@ -5,14 +5,20 @@
 
 CollisionHitList OverlapAABBModel::TestOverlap(UModel* model, const vec3& center, const vec3& extents, bool visibilityOnly)
 {
+	return TestOverlap(model, center, ModelBox(to_dvec3(extents)), visibilityOnly);
+}
+
+CollisionHitList OverlapAABBModel::TestOverlap(UModel* model, const vec3& center, const ModelBox& box, bool visibilityOnly)
+{
 	Model = model;
 	CollisionHitList hits;
-	TestOverlap(to_dvec3(center), to_dvec3(extents), visibilityOnly, &Model->Nodes.front(), hits);
+	TestOverlap(to_dvec3(center), box, visibilityOnly, &Model->Nodes.front(), hits);
 	return hits;
 }
 
-void OverlapAABBModel::TestOverlap(const dvec3& center, const dvec3& extents, bool visibilityOnly, BspNode* node, CollisionHitList& hits)
+void OverlapAABBModel::TestOverlap(const dvec3& center, const ModelBox& box, bool visibilityOnly, BspNode* node, CollisionHitList& hits)
 {
+	dvec3 extents = box.Extents();
 	if (node->CollisionBound >= 0)
 	{
 		int32_t* hullIndexList = &Model->LeafHulls[node->CollisionBound];
@@ -42,7 +48,7 @@ void OverlapAABBModel::TestOverlap(const dvec3& center, const dvec3& extents, bo
 				dvec4 hullplane((double)hullnode->PlaneX, (double)hullnode->PlaneY, (double)hullnode->PlaneZ, (double)hullnode->PlaneW);
 
 				int outsideside = hullFlip ? 1 : -1;
-				if (PlaneAABBOverlap(center, extents, hullplane) == outsideside)
+				if (PlaneAABBOverlap(center, box, hullplane) == outsideside)
 				{
 					foundOutside = true;
 					break;
@@ -56,24 +62,24 @@ void OverlapAABBModel::TestOverlap(const dvec3& center, const dvec3& extents, bo
 		}
 	}
 
-	dvec3 extentspadded = extents * 1.1; // For numerical stability
-	int side = NodeAABBOverlap(center, extentspadded, node);
+	ModelBox boxpadded = box.Scaled(1.1); // For numerical stability
+	int side = NodeAABBOverlap(center, boxpadded, node);
 
 	if (node->Front >= 0 && side <= 0)
 	{
-		TestOverlap(center, extents, visibilityOnly, &Model->Nodes[node->Front], hits);
+		TestOverlap(center, box, visibilityOnly, &Model->Nodes[node->Front], hits);
 	}
 
 	if (node->Back >= 0 && side >= 0)
 	{
-		TestOverlap(center, extents, visibilityOnly, &Model->Nodes[node->Back], hits);
+		TestOverlap(center, box, visibilityOnly, &Model->Nodes[node->Back], hits);
 	}
 }
 
 // -1 = inside, 0 = intersects, 1 = outside
-int OverlapAABBModel::NodeAABBOverlap(const dvec3& center, const dvec3& extents, BspNode* node)
+int OverlapAABBModel::NodeAABBOverlap(const dvec3& center, const ModelBox& box, BspNode* node)
 {
-	double e = extents.x * std::abs(node->PlaneX) + extents.y * std::abs(node->PlaneY) + extents.z * std::abs(node->PlaneZ);
+	double e = box.Support(dvec3(node->PlaneX, node->PlaneY, node->PlaneZ));
 	double s = center.x * node->PlaneX + center.y * node->PlaneY + center.z * node->PlaneZ - node->PlaneW;
 	if (s - e > 0)
 		return -1;
@@ -84,9 +90,9 @@ int OverlapAABBModel::NodeAABBOverlap(const dvec3& center, const dvec3& extents,
 }
 
 // -1 = inside, 0 = intersects, 1 = outside
-int OverlapAABBModel::PlaneAABBOverlap(const dvec3& center, const dvec3& extents, const dvec4& plane)
+int OverlapAABBModel::PlaneAABBOverlap(const dvec3& center, const ModelBox& box, const dvec4& plane)
 {
-	double e = extents.x * std::abs(plane.x) + extents.y * std::abs(plane.y) + extents.z * std::abs(plane.z);
+	double e = box.Support(plane.xyz());
 	double s = center.x * plane.x + center.y * plane.y + center.z * plane.z - plane.w;
 	if (s - e > 0)
 		return -1;

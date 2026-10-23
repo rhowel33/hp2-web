@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CollisionSystem.h"
+#include "Collision/BottomLevel/TraceAABBModel.h"
 #include "Packages/Engine/Resources/Level/ULevel.h"
 
 class CollisionTester
@@ -18,20 +19,19 @@ public:
 	static ivec3 GetRayEndExtents(const vec3& from, const vec3& to) { return CollisionSystem::GetRayEndExtents(from, to); }
 	static ivec3 GetSweepEndExtents(const vec3& from, const vec3& to, const vec3& extents) { return CollisionSystem::GetSweepEndExtents(from, to, extents); }
 
-	// A pawn's collision box (radius, radius, height) lies along the world axes. In a brush's own frame it is the box
-	// around that box turned into the frame, scaled like the brush; exact while the brush is turned by multiples of 90
-	// degrees. Used as it is, a brush on its side swapped the pawn's height and radius: Harry sank into Adv8Forest's
-	// fallen tree and its rolled logs.
-	static dvec3 BrushLocalExtents(const mat4& rotateObjToWorld, const vec3& scale, double radius, double height)
+	// A pawn's collision box (radius, radius, height) stays along the world axes when it is traced in a turned brush's own
+	// space, as native HP2 keeps it. Taken as lying along the brush's axes it swapped Harry's height and radius on
+	// Adv8Forest's fallen tree bridge (he sank in to mid-thigh); grown to fit those axes it wedged him in the air beside the
+	// steps of the split tree.
+	static ModelBox BrushLocalBox(const mat4& rotateWorldToObj, const vec3& scale, double radius, double height)
 	{
-		dvec3 extents;
+		dvec3 axes[3];
 		for (int i = 0; i < 3; i++)
 		{
 			vec3 axis(i == 0 ? 1.0f : 0.0f, i == 1 ? 1.0f : 0.0f, i == 2 ? 1.0f : 0.0f);
-			vec3 worldAxis = (rotateObjToWorld * vec4(axis, 0.0f)).xyz();
-			extents[i] = (std::abs(worldAxis.x) * radius + std::abs(worldAxis.y) * radius + std::abs(worldAxis.z) * height) / std::abs(scale[i]);
+			axes[i] = to_dvec3((rotateWorldToObj * vec4(axis, 0.0f)).xyz() / scale);
 		}
-		return extents;
+		return ModelBox(dvec3(radius, radius, height), axes);
 	}
 
 	const std::list<UActor*>& GetActors(int x, int y, int z) const

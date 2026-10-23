@@ -5,16 +5,21 @@
 
 CollisionHitList TraceAABBModel::Trace(UModel* model, const dvec3& origin, double tmin, const dvec3& dirNormalized, double tmax, const dvec3& extents, bool visibilityOnly)
 {
+	return Trace(model, origin, tmin, dirNormalized, tmax, ModelBox(extents), visibilityOnly);
+}
+
+CollisionHitList TraceAABBModel::Trace(UModel* model, const dvec3& origin, double tmin, const dvec3& dirNormalized, double tmax, const ModelBox& box, bool visibilityOnly)
+{
 	Model = model;
 	CollisionHitList hits;
-	Trace(origin, tmin, dirNormalized, tmax, extents, visibilityOnly, &Model->Nodes.front(), hits);
+	Trace(origin, tmin, dirNormalized, tmax, box, visibilityOnly, &Model->Nodes.front(), hits);
 	std::stable_sort(hits.begin(), hits.end(), [](const auto& a, const auto& b) { return a.Fraction < b.Fraction; });
 	return hits;
 }
 
 static Array<dvec4> planes; // Grr, memory allocations all over this codebase
 
-void TraceAABBModel::Trace(const dvec3& origin, double tmin, const dvec3& dirNormalized, double tmax, const dvec3& extents, bool visibilityOnly, BspNode* node, CollisionHitList& hits)
+void TraceAABBModel::Trace(const dvec3& origin, double tmin, const dvec3& dirNormalized, double tmax, const ModelBox& box, bool visibilityOnly, BspNode* node, CollisionHitList& hits)
 {
 	if (node->CollisionBound >= 0)
 	{
@@ -34,7 +39,7 @@ void TraceAABBModel::Trace(const dvec3& origin, double tmin, const dvec3& dirNor
 		bbox.min += boxEpsilon;
 		bbox.max -= boxEpsilon;
 
-		SweepCursor cursor(origin, dirNormalized, tmax, extents);
+		SweepCursor cursor(origin, dirNormalized, tmax, box);
 		if (cursor.ClipBoxPlanes(bbox))
 		{
 			// Grab the hull planes and flip the plane direction if the plane points in the wrong direction.
@@ -68,7 +73,7 @@ void TraceAABBModel::Trace(const dvec3& origin, double tmin, const dvec3& dirNor
 				}
 			}
 
-			// Check for collision for any bevel plane we need to insert at the hull edges
+			// Check for collision for any bevel plane we need to insert at the hull edges, along each of the box's axes
 			for (int i = 0; i < hullPlanesCount; i++)
 			{
 				dvec4 plane0 = planes[i];
@@ -76,17 +81,14 @@ void TraceAABBModel::Trace(const dvec3& origin, double tmin, const dvec3& dirNor
 				{
 					dvec4 plane1 = planes[j];
 
-					if ((plane0.x < 0.0 && plane1.x > 0.0) || (plane0.x > 0.0 && plane1.x < 0.0))
+					for (const dvec3& direction : box.Directions)
 					{
-						cursor.ClipBevel(plane0, plane1, dvec3(1.0, 0.0, 0.0));
-					}
-					if ((plane0.y < 0.0 && plane1.y > 0.0) || (plane0.y > 0.0 && plane1.y < 0.0))
-					{
-						cursor.ClipBevel(plane0, plane1, dvec3(0.0, 1.0, 0.0));
-					}
-					if ((plane0.z < 0.0 && plane1.z > 0.0) || (plane0.z > 0.0 && plane1.z < 0.0))
-					{
-						cursor.ClipBevel(plane0, plane1, dvec3(0.0, 0.0, 1.0));
+						double side0 = dot(plane0.xyz(), direction);
+						double side1 = dot(plane1.xyz(), direction);
+						if ((side0 < 0.0 && side1 > 0.0) || (side0 > 0.0 && side1 < 0.0))
+						{
+							cursor.ClipBevel(plane0, plane1, direction);
+						}
 					}
 				}
 			}
@@ -101,18 +103,18 @@ void TraceAABBModel::Trace(const dvec3& origin, double tmin, const dvec3& dirNor
 		}
 	}
 
-	dvec3 extentspadded = extents * 1.1; // For numerical stability
-	int startSide = NodeAABBOverlap(origin, extentspadded, node);
-	int endSide = NodeAABBOverlap(origin + dirNormalized * tmax, extentspadded, node);
+	ModelBox boxpadded = box.Scaled(1.1); // For numerical stability
+	int startSide = NodeAABBOverlap(origin, boxpadded, node);
+	int endSide = NodeAABBOverlap(origin + dirNormalized * tmax, boxpadded, node);
 
 	if (node->Front >= 0 && (startSide <= 0 || endSide <= 0))
 	{
-		Trace(origin, tmin, dirNormalized, tmax, extents, visibilityOnly, &Model->Nodes[node->Front], hits);
+		Trace(origin, tmin, dirNormalized, tmax, box, visibilityOnly, &Model->Nodes[node->Front], hits);
 	}
 
 	if (node->Back >= 0 && (startSide >= 0 || endSide >= 0))
 	{
-		Trace(origin, tmin, dirNormalized, tmax, extents, visibilityOnly, &Model->Nodes[node->Back], hits);
+		Trace(origin, tmin, dirNormalized, tmax, box, visibilityOnly, &Model->Nodes[node->Back], hits);
 	}
 }
 
@@ -196,9 +198,9 @@ double TraceAABBModel::NodeAABBIntersect(const dvec3& origin, double tmin, const
 	dvec3 target = origin + dirNormalized * tmax;
 
 	// Test if plane is actually crossed
-	dvec3 extentspadded = extents * 1.1; // For numerical stability
-	int startSide = NodeAABBOverlap(origin, extentspadded, node);
-	int endSide = NodeAABBOverlap(origin + dirNormalized * tmax, extentspadded, node);
+	ModelBox boxpadded(extents * 1.1); // For numerical stability
+	int startSide = NodeAABBOverlap(origin, boxpadded, node);
+	int endSide = NodeAABBOverlap(origin + dirNormalized * tmax, boxpadded, node);
 	if (startSide == 1 && endSide == 1)
 		return tmax;
 
@@ -223,9 +225,9 @@ double TraceAABBModel::NodeAABBIntersect(const dvec3& origin, double tmin, const
 }
 
 // -1 = inside, 0 = intersects, 1 = outside
-int TraceAABBModel::NodeAABBOverlap(const dvec3& center, const dvec3& extents, BspNode* node)
+int TraceAABBModel::NodeAABBOverlap(const dvec3& center, const ModelBox& box, BspNode* node)
 {
-	double e = extents.x * std::abs(node->PlaneX) + extents.y * std::abs(node->PlaneY) + extents.z * std::abs(node->PlaneZ);
+	double e = box.Support(dvec3(node->PlaneX, node->PlaneY, node->PlaneZ));
 	double s = center.x * node->PlaneX + center.y * node->PlaneY + center.z * node->PlaneZ - node->PlaneW;
 	if (s - e > 0)
 		return -1;
