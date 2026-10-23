@@ -529,8 +529,9 @@ bool UActor::GetBrushWorldBounds(vec3& bmin, vec3& bmax)
 // HP2's MoveActor also sweeps movers along their moves: the brush's bounding box (shrunk by 0.51) against the actors
 // when the mover collides with actors, and against the level when it collides with the world (GridMovers do, so they
 // stop at the walls of their puzzle). Movers whose MoverEncroachType is one of HP2's "Really" ones (4 and up) don't
-// sweep and only encroach, like in other UE1 games. The move stops at the first thing the mover is blocked by.
-CollisionHit UActor::SweepHP2Mover(const vec3& delta)
+// sweep and only encroach, like in other UE1 games. The move stops at the first thing the mover is blocked by. The
+// actors it sweeps into without being blocked by them go in touches: MoveActor touches those, and only those.
+CollisionHit UActor::SweepHP2Mover(const vec3& delta, CollisionHitList* touches)
 {
 	UMover* mover = UObject::TryCast<UMover>(this);
 	vec3 bmin, bmax;
@@ -583,7 +584,11 @@ CollisionHit UActor::SweepHP2Mover(const vec3& delta)
 	float sweptRadius = std::sqrt(sweptExtent.x * sweptExtent.x + sweptExtent.y * sweptExtent.y);
 	for (UActor* actor : XLevel()->Collision.CollidingActors(sweptCenter, sweptExtent.z, sweptRadius))
 	{
-		if (actor == this || actor->Brush() || IsBasedOn(actor) || !IsBlockedByHP2(actor))
+		if (actor == this || actor->Brush() || IsBasedOn(actor))
+			continue;
+
+		bool blocking = IsBlockedByHP2(actor);
+		if (!blocking && !touches)
 			continue;
 
 		// HP2's boxes are swept in their own frame (UBox::LineCheck). A mover that starts inside one is only stopped by a
@@ -594,8 +599,13 @@ CollisionHit UActor::SweepHP2Mover(const vec3& delta)
 		{
 			double time;
 			vec3 normal;
-			if (shape.SweepBox(to_dvec3(center), to_dvec3(delta), to_dvec3(extent), time, normal) && time < first.Fraction)
-				first = CollisionHit((float)time, normal, actor, nullptr, nullptr);
+			if (shape.SweepBox(to_dvec3(center), to_dvec3(delta), to_dvec3(extent), time, normal))
+			{
+				if (!blocking)
+					touches->push_back(CollisionHit((float)time, normal, actor, nullptr, nullptr));
+				else if (time < first.Fraction)
+					first = CollisionHit((float)time, normal, actor, nullptr, nullptr);
+			}
 			continue;
 		}
 
@@ -631,7 +641,7 @@ CollisionHit UActor::SweepHP2Mover(const vec3& delta)
 			leave = std::min(leave, t1);
 			misses = enter > leave;
 		}
-		if (misses || enter >= first.Fraction)
+		if (misses || (blocking && enter >= first.Fraction))
 			continue;
 
 		// Starting inside the actor, UE1's cylinder line check (UPrimitive::LineCheck) only stops a move that heads further
@@ -639,7 +649,11 @@ CollisionHit UActor::SweepHP2Mover(const vec3& delta)
 		if (enter <= 0.0f && delta.x * (center.x - actorCenter.x) + delta.y * (center.y - actorCenter.y) >= -0.1f)
 			continue;
 
-		first = CollisionHit(enter, enter > 0.0f ? normal : -normalize(delta), actor, nullptr, nullptr);
+		CollisionHit hit(enter, enter > 0.0f ? normal : -normalize(delta), actor, nullptr, nullptr);
+		if (blocking)
+			first = hit;
+		else
+			touches->push_back(hit);
 	}
 	return first;
 }
@@ -701,7 +715,8 @@ CollisionHit UActor::TryMove(const vec3& delta, bool dryRun, bool isOwnBaseBlock
 	}
 	else if (engine->LaunchInfo.IsHarryPotter2())
 	{
-		blockingHit = SweepHP2Mover(delta);
+		blockingHit = SweepHP2Mover(delta, &hits);
+		std::stable_sort(hits.begin(), hits.end(), [](const auto& a, const auto& b) { return a.Fraction < b.Fraction; });
 	}
 
 	if (dryRun)
@@ -759,17 +774,6 @@ CollisionHit UActor::TryMove(const vec3& delta, bool dryRun, bool isOwnBaseBlock
 
 			if (isBlocking)
 				CallEvent(actor, EventName::EncroachedBy, { ExpressionValue::ObjectValue(this) }).ToBool();
-		}
-
-		// UE1's CheckEncroachment, which MoveActor calls with bTouchNotify, also touches what the mover now overlaps
-		// without being blocked by it. Ch2Skurge's pit pads sink into the Mover proximity triggers that open the way on.
-		if (engine->LaunchInfo.IsHarryPotter2() && bCollideActors())
-		{
-			for (UActor* actor : encroachingActors)
-			{
-				if (actor != this && actor->bCollideActors() && !blocks(actor) && !actor->IsBasedOn(this) && !IsBasedOn(actor))
-					Touch(actor);
-			}
 		}
 	}
 

@@ -19,6 +19,7 @@ class U227SkeletalMeshInstance;
 class U227Projector;
 class U227AnimationNotify;
 class CollisionHit;
+class CollisionHitList;
 class BspNode;
 class BspSurface;
 
@@ -451,7 +452,7 @@ public:
 
 	CollisionHit TryMove(const vec3& delta, bool dryRun = false, bool isOwnBaseBlocking = true);
 	bool IsBlockedByHP2(UActor* other);
-	CollisionHit SweepHP2Mover(const vec3& delta);
+	CollisionHit SweepHP2Mover(const vec3& delta, CollisionHitList* touches = nullptr);
 	bool GetBrushWorldBounds(vec3& bmin, vec3& bmax);
 
 	// Debugger: log what one actor runs into, touches and is destroyed by (the "cast" command follows its spell)
