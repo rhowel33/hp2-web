@@ -37,12 +37,18 @@ void UActor::TickFalling(float elapsed)
 			acceleration = normalize(acceleration) * maxAccel;
 	}
 
-	float gravityScale = 2.0f;
+	// HP2's AActor::physFalling adds (Acceleration + ZoneGravity) * 0.5 * deltaTime to the velocity (a bobbing
+	// decoration gets a quarter of the gravity): half the gravity the other games fall with here. In a -512 zone
+	// Harry's jump rises about 117 units instead of 58, which Adv8Forest's split-tree steps, 62 units apart across a
+	// gap, are built for.
+	bool hp2 = engine->LaunchInfo.IsHarryPotter2();
+	float gravityScale = hp2 ? 1.0f : 2.0f;
+	float accelScale = hp2 ? 1.0f : 1.5f;
 	float fluidFriction = 0.0f;
 
 	if (decor && decor->bBobbing())
 	{
-		gravityScale = 1.0f;
+		gravityScale = hp2 ? 0.5f : 1.0f;
 	}
 	else if (pawn && pawn->FootRegion().Zone->bWaterZone() && velocity.z < 0.0f)
 	{
@@ -53,7 +59,7 @@ void UActor::TickFalling(float elapsed)
 	bJustTeleported() = false;
 
 	float fluidFactor = 1.0f - fluidFriction * elapsed;
-	vec3 accelVector = acceleration * 1.5f;
+	vec3 accelVector = acceleration * accelScale;
 	vec3 gravityVector = gravityScale * zone->ZoneGravity();
 
 	vec3 oldVelocity = velocity;
