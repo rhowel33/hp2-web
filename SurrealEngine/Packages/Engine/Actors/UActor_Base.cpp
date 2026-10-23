@@ -5,6 +5,7 @@
 #include "Packages/Engine/Actors/Decoration/UDecoration.h"
 #include "Packages/Engine/Actors/Info/ULevelInfo.h"
 #include "Packages/Engine/Actors/Inventory/UInventory.h"
+#include "Packages/Engine/Actors/Brush/UMover.h"
 #include "Packages/Engine/Resources/Level/ULevel.h"
 #include "Packages/Engine/Resources/Level/UModel.h"
 #include "Utils/Logger.h"
@@ -59,6 +60,30 @@ void UActor::InitBase()
 	{
 		SetBase(Level(), false);
 	}
+}
+
+// UE1's AActor::FindBase: the actor is based on the first pawn, mover or level that its cylinder meets within 8 units
+// below it, or on nothing
+void UActor::FindBase()
+{
+	UActor* newBase = nullptr;
+	vec3 start = Location();
+	for (const CollisionHit& hit : XLevel()->Collision.Trace(start, start - vec3(0.0f, 0.0f, 8.0f), CollisionHeight(), CollisionRadius(), true, true, false))
+	{
+		if (!hit.Actor)
+		{
+			newBase = Level();
+			break;
+		}
+		if (hit.Actor != this && (UObject::TryCast<UPawn>(hit.Actor) || UObject::TryCast<UMover>(hit.Actor)))
+		{
+			newBase = hit.Actor;
+			break;
+		}
+	}
+
+	if (ActorBase() != newBase)
+		SetBase(newBase, true);
 }
 
 void UActor::AddBasedActor(UActor* actor)

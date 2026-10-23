@@ -73,6 +73,12 @@ void UActor::TickMovingBrush(float elapsed)
 						mover->OldPos() += moved;
 						falling = true;
 					}
+					else
+					{
+						// Landed: it is based on what it rests on, and rides it. Ch2Skurge's see-saw block lands on the arm
+						// that its own weight then lowers. On slow frames it could land before the arm set off, and hung.
+						FindBase();
+					}
 				}
 			}
 
