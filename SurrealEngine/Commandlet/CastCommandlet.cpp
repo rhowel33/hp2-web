@@ -598,18 +598,22 @@ WalkToCommandlet::WalkToCommandlet()
 
 void WalkToCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 {
-	// "walkto <x> <y> [secs]": HP2 moves harry relative to the camera, so the camera is turned toward the point every
-	// frame while Up is held, until harry is there or the time is up. Logs a WALKTO line every quarter second with
-	// where harry is, his state, physics and base (climbing a ledge shows as his state and a rising z).
+	// "walkto <x> <y> [secs] [jumpx jumpy]": HP2 moves harry relative to the camera, so the camera is turned toward the
+	// point every frame while Up is held, until harry is there or the time is up. Logs a WALKTO line every quarter second
+	// with where harry is, his state, physics and base (climbing a ledge shows as his state and a rising z). With a jump
+	// point, the jump key (Ctrl) is tapped on the frame harry gets within 16 units of it, as a player jumps off an edge.
 	UPawn* pawn = engine && engine->viewport ? engine->viewport->Actor() : nullptr;
-	float x = 0.0f, y = 0.0f, seconds = 6.0f;
-	if (!pawn || std::sscanf(args.c_str(), "%f %f %f", &x, &y, &seconds) < 2)
+	float x = 0.0f, y = 0.0f, seconds = 6.0f, jumpX = 0.0f, jumpY = 0.0f;
+	int count = pawn ? std::sscanf(args.c_str(), "%f %f %f %f %f", &x, &y, &seconds, &jumpX, &jumpY) : 0;
+	if (count < 2 || count == 4)
 	{
 		OnPrintHelp(console);
 		return;
 	}
+	bool jump = count == 5;
 
 	float start = -1.0f, lastLog = -1.0f;
+	int jumpFrames = -1;
 	console->FrameWatchers.push_back([=]() mutable
 	{
 		float now = engine->LevelInfo ? engine->LevelInfo->TimeSeconds() : 0.0f;
@@ -617,6 +621,20 @@ void WalkToCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 		{
 			start = now;
 			engine->InputEvent(IK_Up, IST_Press);
+		}
+		if (jump && jumpFrames < 0)
+		{
+			vec3 toJump = vec3(jumpX, jumpY, pawn->Location().z) - pawn->Location();
+			if (toJump.x * toJump.x + toJump.y * toJump.y < 16.0f * 16.0f)
+			{
+				LogMessage("WALKTO jump at " + VecStr(pawn->Location()));
+				engine->InputEvent(IK_Ctrl, IST_Press);
+				jumpFrames = 0;
+			}
+		}
+		else if (jumpFrames >= 0 && ++jumpFrames == 3)
+		{
+			engine->InputEvent(IK_Ctrl, IST_Release);
 		}
 		vec3 to = vec3(x, y, pawn->Location().z) - pawn->Location();
 		bool arrived = to.x * to.x + to.y * to.y < 24.0f * 24.0f;
@@ -648,7 +666,7 @@ void WalkToCommandlet::OnCommand(DebuggerApp* console, const std::string& args)
 
 void WalkToCommandlet::OnPrintHelp(DebuggerApp* console)
 {
-	console->WriteOutput("walkto <x> <y> [secs]   e.g. walkto -336 -900 6" + console->NewLine());
+	console->WriteOutput("walkto <x> <y> [secs] [jumpx jumpy]   e.g. walkto -336 -900 6, or walkto 1045 -5364 4 1180 -5364 to jump off at that point" + console->NewLine());
 }
 
 SkipCutsCommandlet::SkipCutsCommandlet()
