@@ -1,0 +1,76 @@
+name: Deploy to GitHub Pages
+
+# Builds the browser (WebAssembly) version of the engine and publishes it with GitHub Pages.
+# Players choose their own game folder on the page, so no game files are published.
+
+on:
+  push:
+    branches: [web]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Let a running deployment finish, but skip deployments that are queued behind a newer one
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  # Same Emscripten version as the local browser build
+  EMSDK_VERSION: 6.0.12
+
+jobs:
+  build:
+    name: Build browser version
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Install Emscripten
+      shell: bash
+      run: |
+        git clone --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+        "$RUNNER_TEMP/emsdk/emsdk" install "$EMSDK_VERSION"
+        "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSDK_VERSION"
+
+    - name: Configure
+      shell: bash
+      run: |
+        source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+        emcmake cmake -B build/web -DCMAKE_BUILD_TYPE=Release .
+
+    - name: Build
+      shell: bash
+      run: |
+        source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+        cmake --build build/web --parallel "$(nproc)"
+
+    # The build puts the engine in engine/<hash>/ and names that folder in engine.json, see Web/publish-engine.cmake.
+    # The dev server, the CMake files and the second copy of the engine next to index.html aren't published.
+    - name: Collect site files
+      shell: bash
+      run: |
+        mkdir site
+        cp build/web/index.html build/web/engine.json site/
+        cp -R build/web/engine site/
+        ls -lR site
+
+    - uses: actions/upload-pages-artifact@v5
+      with:
+        path: site
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+    - id: deployment
+      uses: actions/deploy-pages@v5
