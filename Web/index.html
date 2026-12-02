@@ -325,8 +325,29 @@
 		}
 	};
 
+	// Safari only captures the mouse while it's handling a click or key press. Emscripten asks right away whenever
+	// one happened in the last few seconds (navigator.userActivation.isActive), as when the game starts, so Safari
+	// refuses. requestPointerLock returns a promise that rejects then, which Emscripten ignores, and the error screen
+	// took the unhandled rejection for a crash. A refused capture isn't an error: the capture hint asks for a click,
+	// and SDL asks for the pointer lock again on the next click.
+	const canvas = document.getElementById('canvas');
+	const browserRequestPointerLock = canvas.requestPointerLock;
+	if (browserRequestPointerLock) {
+		canvas.requestPointerLock = function (...args) {
+			const refused = (error) => log('The browser did not capture the mouse: ' + (error?.message || error), false);
+			try {
+				const result = browserRequestPointerLock.apply(this, args);
+				if (result && typeof result.catch === 'function')
+					result.catch(refused);
+				return result;
+			} catch (error) {
+				refused(error);
+			}
+		};
+	}
+
 	var Module = {
-		canvas: document.getElementById('canvas'),
+		canvas,
 		print: (text) => log(text, false),
 		printErr: (text) => log(text, true),
 		onAbort: (what) => engineFailed([`Aborted: ${what}`]),
