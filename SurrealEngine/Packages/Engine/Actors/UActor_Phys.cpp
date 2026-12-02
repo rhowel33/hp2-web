@@ -658,6 +658,15 @@ CollisionHit UActor::TryMove(const vec3& delta, bool dryRun, bool isOwnBaseBlock
 	if (dot(delta, delta) < 0.00000001f)
 		return {};
 
+	// A move to an infinite or undefined place doesn't happen. HP2 asks for one when a bean is picked up before the status
+	// HUD has been drawn: StatusGroup.GetItemLocation divides by the HUD's canvas size, which is still 0.
+	if (!std::isfinite(delta.x) || !std::isfinite(delta.y) || !std::isfinite(delta.z))
+	{
+		CollisionHit hit;
+		hit.Fraction = 0.0f;
+		return hit;
+	}
+
 	// Analyze what we will hit if we move as requested and stop if it is the level or a blocking actor
 	bool useBlockPlayers = UObject::TryCast<UPlayerPawn>(this) || UObject::TryCast<UProjectile>(this);
 	auto blocks = [&](UActor* other) -> bool

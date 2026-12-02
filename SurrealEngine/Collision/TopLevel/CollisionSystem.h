@@ -43,11 +43,23 @@ public:
 	void RemoveFromCollision(UActor* actor);
 
 private:
+	// Grid cell of a coordinate. Clamped far outside any level, so that an infinite or NaN coordinate (or a huge one)
+	// can't overflow the cell ranges the collision tests loop over.
+	static int GetCell(float coordinate)
+	{
+		float cell = std::floor(coordinate * (1.0f / 256.0f));
+		if (!(cell >= -1048576.0f)) // Also NaN
+			return -1048576;
+		if (cell > 1048576.0f)
+			return 1048576;
+		return (int)cell;
+	}
+
 	static ivec3 GetStartExtents(const vec3& location, const vec3& extents)
 	{
-		int xx = (int)std::floor((location.x - extents.x) * (1.0f / 256.0f));
-		int yy = (int)std::floor((location.y - extents.y) * (1.0f / 256.0f));
-		int zz = (int)std::floor((location.z - extents.z) * (1.0f / 256.0f));
+		int xx = GetCell(location.x - extents.x);
+		int yy = GetCell(location.y - extents.y);
+		int zz = GetCell(location.z - extents.z);
 		return { xx, yy, zz };
 	}
 
@@ -56,9 +68,9 @@ private:
 		float x = std::min(from.x, to.x);
 		float y = std::min(from.y, to.y);
 		float z = std::min(from.z, to.z);
-		int xx = (int)std::floor(x * (1.0f / 256.0f));
-		int yy = (int)std::floor(y * (1.0f / 256.0f));
-		int zz = (int)std::floor(z * (1.0f / 256.0f));
+		int xx = GetCell(x);
+		int yy = GetCell(y);
+		int zz = GetCell(z);
 		return { xx, yy, zz };
 	}
 
@@ -67,17 +79,17 @@ private:
 		float x = std::min(from.x, to.x) - extents.x;
 		float y = std::min(from.y, to.y) - extents.y;
 		float z = std::min(from.z, to.z) - extents.z;
-		int xx = (int)std::floor(x * (1.0f / 256.0f));
-		int yy = (int)std::floor(y * (1.0f / 256.0f));
-		int zz = (int)std::floor(z * (1.0f / 256.0f));
+		int xx = GetCell(x);
+		int yy = GetCell(y);
+		int zz = GetCell(z);
 		return { xx, yy, zz };
 	}
 
 	static ivec3 GetEndExtents(const vec3& location, const vec3& extents)
 	{
-		int xx = (int)std::floor((location.x + extents.x) * (1.0f / 256.0f)) + 1;
-		int yy = (int)std::floor((location.y + extents.y) * (1.0f / 256.0f)) + 1;
-		int zz = (int)std::floor((location.z + extents.z) * (1.0f / 256.0f)) + 1;
+		int xx = GetCell(location.x + extents.x) + 1;
+		int yy = GetCell(location.y + extents.y) + 1;
+		int zz = GetCell(location.z + extents.z) + 1;
 		return { xx, yy, zz };
 	}
 
@@ -86,9 +98,9 @@ private:
 		float x = std::max(from.x, to.x);
 		float y = std::max(from.y, to.y);
 		float z = std::max(from.z, to.z);
-		int xx = (int)std::floor(x * (1.0f / 256.0f)) + 1;
-		int yy = (int)std::floor(y * (1.0f / 256.0f)) + 1;
-		int zz = (int)std::floor(z * (1.0f / 256.0f)) + 1;
+		int xx = GetCell(x) + 1;
+		int yy = GetCell(y) + 1;
+		int zz = GetCell(z) + 1;
 		return { xx, yy, zz };
 	}
 
@@ -97,9 +109,9 @@ private:
 		float x = std::max(from.x, to.x) + extents.x;
 		float y = std::max(from.y, to.y) + extents.y;
 		float z = std::max(from.z, to.z) + extents.z;
-		int xx = (int)std::floor(x * (1.0f / 256.0f)) + 1;
-		int yy = (int)std::floor(y * (1.0f / 256.0f)) + 1;
-		int zz = (int)std::floor(z * (1.0f / 256.0f)) + 1;
+		int xx = GetCell(x) + 1;
+		int yy = GetCell(y) + 1;
+		int zz = GetCell(z) + 1;
 		return { xx, yy, zz };
 	}
 
